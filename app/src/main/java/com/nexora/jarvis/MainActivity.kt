@@ -447,6 +447,7 @@ class MainActivity : ComponentActivity() {
             if (resultCode == RESULT_OK && !payload.isNullOrBlank()) {
                 try {
                     val root = JSONObject(payload)
+                    LocalDataVault(this@MainActivity).saveStudyContext(root)
                     val timetable = root.optJSONObject("timetable") ?: JSONObject()
                     val progress = root.optJSONObject("progress") ?: JSONObject()
                     val missions = root.optJSONArray("missions")
