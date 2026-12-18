@@ -16,6 +16,17 @@ data class NexoraRecallStatus(
         get() = listOf(morning, afternoon, night).count { it }
 
     companion object {
+        fun merge(existing: NexoraRecallStatus?, incoming: NexoraRecallStatus): NexoraRecallStatus {
+            if (existing == null || incoming.localDate.isAfter(existing.localDate)) return incoming
+            if (incoming.localDate.isBefore(existing.localDate)) return existing
+            return NexoraRecallStatus(
+                localDate = existing.localDate,
+                morning = existing.morning || incoming.morning,
+                afternoon = existing.afternoon || incoming.afternoon,
+                night = existing.night || incoming.night
+            )
+        }
+
         const val ACTION = "com.jeememory.recall.action.RECALL_STATUS"
         const val PERMISSION = "com.nexora.jarvis.permission.RECEIVE_NEXORA_STATUS"
         const val SCHEMA_VERSION = 1
