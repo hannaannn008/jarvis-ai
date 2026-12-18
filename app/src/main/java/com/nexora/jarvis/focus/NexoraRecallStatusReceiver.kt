@@ -55,12 +55,25 @@ class NexoraRecallStatusReceiver : BroadcastReceiver() {
             night = intent.getBooleanExtra("night", false)
         ) ?: return
 
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_DATE, status.localDate.toString())
-            .putInt(KEY_COUNT, status.completedCount)
-            .putBoolean(KEY_MORNING, status.morning)
-            .putBoolean(KEY_AFTERNOON, status.afternoon)
-            .putBoolean(KEY_NIGHT, status.night)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val existingDate = prefs.getString(KEY_DATE, null)?.let {
+            try { LocalDate.parse(it) } catch (_: Exception) { null }
+        }
+        val existing = existingDate?.let {
+            NexoraRecallStatus(
+                it,
+                prefs.getBoolean(KEY_MORNING, false),
+                prefs.getBoolean(KEY_AFTERNOON, false),
+                prefs.getBoolean(KEY_NIGHT, false)
+            )
+        }
+        val merged = NexoraRecallStatus.merge(existing, status)
+        prefs.edit()
+            .putString(KEY_DATE, merged.localDate.toString())
+            .putInt(KEY_COUNT, merged.completedCount)
+            .putBoolean(KEY_MORNING, merged.morning)
+            .putBoolean(KEY_AFTERNOON, merged.afternoon)
+            .putBoolean(KEY_NIGHT, merged.night)
             .apply()
     }
 
