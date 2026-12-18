@@ -214,7 +214,6 @@ class MainActivity : ComponentActivity() {
                                 OutlinedButton(onClick = { requestHoldFastIntervention() }) { Text("TEST MENTOR NUDGE") }
                             }
                             Text(holdFastStudySummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
-                            }
                             Text(
                                 "Voice is user-started. The notification and Quick Settings tile provide controls outside JARVIS.",
                                 color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall
