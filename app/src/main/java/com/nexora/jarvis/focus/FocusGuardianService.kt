@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
+import com.nexora.jarvis.HoldFastInterventionActivity
 import com.nexora.jarvis.MainActivity
 import com.nexora.jarvis.brain.ActivityKind
 import com.nexora.jarvis.brain.InterventionLevel
@@ -111,12 +112,20 @@ class FocusGuardianService : Service() {
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val handoff = PendingIntent.getActivity(
+            this,
+            4110,
+            Intent(this, HoldFastInterventionActivity::class.java)
+                .putExtra(HoldFastInterventionActivity.EXTRA_MESSAGE, message),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = NotificationCompat.Builder(this, INTERVENTION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentTitle("JARVIS · $level")
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setContentIntent(openApp)
+            .addAction(android.R.drawable.ic_media_play, "HAND OFF TO HOLD FAST", handoff)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
