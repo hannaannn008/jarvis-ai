@@ -16,6 +16,7 @@ class SentinelPromptTest {
         val prompt = SentinelPrompt.instructions(
             listOf("prefers concise reminders"),
             "{\"focus\":{\"active\":true}}",
+            "FOCUS ACTIVE · Study · Session · SCHEDULED",
             "2026-12-18: morning complete; afternoon pending; night pending"
         )
         assertTrue(prompt.contains("prefers concise reminders"))
