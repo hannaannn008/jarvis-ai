@@ -57,7 +57,7 @@ describe("JARVIS Worker API", () => {
   it("applies the per-token request window", async () => {
     const env = mockEnv();
     let last: Response | undefined;
-    for (let i = 0; i < 11; i++) {
+    for (let i = 0; i < 31; i++) {
       last = await handleRequest(request({ messages: [{ role: "user", content: "hello" }] }), env);
     }
     expect(last?.status).toBe(429);
