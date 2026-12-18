@@ -93,6 +93,68 @@ class LocalDataVault(context: Context) {
     }
 
     @Synchronized
+    fun saveStudyContext(snapshot: JSONObject): Boolean {
+        if (snapshot.optInt("schema_version") != 1) return false
+        val generatedAt = snapshot.optLong("generated_at_ms")
+        val now = System.currentTimeMillis()
+        if (generatedAt <= 0L || generatedAt > now + 5 * 60 * 1000L || now - generatedAt > STUDY_CONTEXT_MAX_AGE_MS) return false
+        if (snapshot.toString().length > MAX_STUDY_CONTEXT_CHARS) return false
+        val safe = JSONObject()
+            .put("schema_version", 1)
+            .put("generated_at_ms", generatedAt)
+        val focus = snapshot.optJSONObject("focus") ?: JSONObject()
+        safe.put("focus", JSONObject()
+            .put("active", focus.optBoolean("active"))
+            .put("title", focus.optString("title").take(160))
+            .put("detail", focus.optString("detail").take(240))
+            .put("kind", focus.optString("kind").take(40)))
+        val timetable = snapshot.optJSONObject("timetable") ?: JSONObject()
+        val windows = JSONArray()
+        val sourceWindows = timetable.optJSONArray("windows") ?: JSONArray()
+        for (i in 0 until minOf(sourceWindows.length(), 12)) {
+            val item = sourceWindows.optJSONObject(i) ?: continue
+            val start = item.optInt("start_minute", -1)
+            val end = item.optInt("end_minute", -1)
+            if (start in 0..1439 && end in 1..1440 && end > start) {
+                windows.put(JSONObject().put("start_minute", start).put("end_minute", end))
+            }
+        }
+        safe.put("timetable", JSONObject()
+            .put("day_type", timetable.optString("day_type").take(20))
+            .put("current_minute", timetable.optInt("current_minute", -1))
+            .put("windows", windows))
+        val missions = JSONArray()
+        val sourceMissions = snapshot.optJSONArray("missions") ?: JSONArray()
+        for (i in 0 until minOf(sourceMissions.length(), 15)) {
+            val item = sourceMissions.optJSONObject(i) ?: continue
+            val title = item.optString("title").trim().take(160)
+            if (title.isNotBlank()) missions.put(JSONObject()
+                .put("title", title)
+                .put("priority", item.optString("priority").take(20))
+                .put("due_ymd", item.optInt("due_ymd"))
+                .put("planned_day_ymd", item.optInt("planned_day_ymd"))
+                .put("planned_window_minute", item.optInt("planned_window_minute", -1)))
+        }
+        safe.put("missions", missions)
+        val progress = snapshot.optJSONObject("progress") ?: JSONObject()
+        safe.put("progress", JSONObject()
+            .put("completed_focus_sessions_today", progress.optLong("completed_focus_sessions_today").coerceAtLeast(0))
+            .put("focus_seconds_today", progress.optLong("focus_seconds_today").coerceAtLeast(0))
+            .put("protected_seconds_today", progress.optLong("protected_seconds_today").coerceAtLeast(0))
+            .put("completed_missions_today", progress.optLong("completed_missions_today").coerceAtLeast(0)))
+        return writeState(readState().put(KEY_STUDY_CONTEXT, safe))
+    }
+
+    @Synchronized
+    fun studyContextForPrompt(): String? {
+        val context = readState().optJSONObject(KEY_STUDY_CONTEXT) ?: return null
+        val generatedAt = context.optLong("generated_at_ms")
+        val age = System.currentTimeMillis() - generatedAt
+        if (generatedAt <= 0L || age < 0L || age > STUDY_CONTEXT_MAX_AGE_MS) return null
+        return context.toString().take(MAX_STUDY_CONTEXT_CHARS)
+    }
+
+    @Synchronized
     fun clearConversation() {
         writeState(readState().put(KEY_CONVERSATION, JSONArray()))
     }
@@ -153,6 +215,9 @@ class LocalDataVault(context: Context) {
         private const val STATE = "encrypted_state_v1"
         private const val KEY_CONVERSATION = "conversation"
         private const val KEY_MEMORIES = "memories"
+        private const val KEY_STUDY_CONTEXT = "holdfast_study_context"
+        private const val MAX_STUDY_CONTEXT_CHARS = 8_000
+        private const val STUDY_CONTEXT_MAX_AGE_MS = 12 * 60 * 60 * 1000L
         private const val KEY_ALIAS = "jarvis_local_vault_v1"
         private const val ANDROID_KEY_STORE = "AndroidKeyStore"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
