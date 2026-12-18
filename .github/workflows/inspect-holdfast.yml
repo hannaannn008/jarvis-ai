@@ -1,6 +1,10 @@
 name: Inspect Hold Fast source archives
 
 on:
+  push:
+    branches: [ main ]
+    paths:
+      - ".github/workflows/inspect-holdfast.yml"
   workflow_dispatch:
 
 permissions:
