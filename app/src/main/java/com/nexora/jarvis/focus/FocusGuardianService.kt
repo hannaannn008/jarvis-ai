@@ -45,6 +45,11 @@ class FocusGuardianService : Service() {
             lastQueryTime = now
 
             val pkg = currentPackage
+            if (!isHoldFastFocusFresh(now)) {
+                updateGuardianNotification("Waiting for a recent ACTIVE Hold Fast focus snapshot. Sync Hold Fast in JARVIS.")
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
             if (pkg != null && pkg != packageName && pkg != HOLDFAST_PACKAGE && pkg != SYSTEM_UI) {
                 if (pkg != lastEvaluatedPackage) {
                     lastEvaluatedPackage = pkg
@@ -91,13 +96,21 @@ class FocusGuardianService : Service() {
             .apply()
     }
 
+    private fun isHoldFastFocusFresh(now: Long): Boolean {
+        val prefs = getSharedPreferences(HOLDFAST_STATUS_PREFS, Context.MODE_PRIVATE)
+        val active = prefs.getBoolean(HOLDFAST_FOCUS_ACTIVE, false)
+        val checkedAt = prefs.getLong(HOLDFAST_CHECKED_AT, 0L)
+        return active && checkedAt > 0L && now >= checkedAt &&
+            now - checkedAt <= HOLDFAST_STATUS_MAX_AGE_MS
+    }
+
     private fun evaluateDistraction(kind: ActivityKind, now: Long) {
         distractionCount += 1
         val decision = brain.evaluate(
             activity = kind,
             confidence = .92f,
             repeatedDistractions = (distractionCount - 1).coerceAtLeast(0),
-            missionLabel = "your JEE study mission"
+            missionLabel = "your active Hold Fast mission"
         )
         if (decision.level == InterventionLevel.NONE) return
         if (now - lastInterventionAt < INTERVENTION_COOLDOWN_MS) return
@@ -173,6 +186,10 @@ class FocusGuardianService : Service() {
         const val ACTION_STOP = "com.nexora.jarvis.action.STOP_GUARDIAN"
         private const val HOLDFAST_PACKAGE = "com.lockin.app"
         private const val SYSTEM_UI = "com.android.systemui"
+        private const val HOLDFAST_STATUS_PREFS = "jarvis_holdfast_status"
+        private const val HOLDFAST_FOCUS_ACTIVE = "focus_active"
+        private const val HOLDFAST_CHECKED_AT = "checked_at_ms"
+        private const val HOLDFAST_STATUS_MAX_AGE_MS = 10 * 60 * 1000L
         private const val CHANNEL_ID = "jarvis_guardian"
         private const val INTERVENTION_CHANNEL_ID = "jarvis_interventions"
         private const val NOTIFICATION_ID = 4107
