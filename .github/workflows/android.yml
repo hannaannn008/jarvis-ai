@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [ main, feature/ai-provider-foundation ]
+    branches: [ main, feature/ai-provider-foundation, feature/phase-2-holdfast-context ]
   pull_request:
     branches: [ main ]
 
