@@ -1,62 +1,72 @@
-# JARVIS AI integration foundation
+# JARVIS AI integration — Phase 1 implementation
 
-## What this change adds
+## Architecture now present in the feature branch
 
-The app now has a provider-neutral conversation contract in
-`com.nexora.jarvis.ai`:
+- `AiProvider`, `AiRequest`, `AiResponse` and `AiConversationEngine` provide a provider-neutral contract.
+- `AiRuntime` serializes requests and shares bounded in-memory conversation context between typed messages and voice transcripts.
+- `CloudflareWorkerProvider` calls the normalized HTTPS Worker endpoint. OkHttp timeouts and coroutine cancellation cancel the active HTTP call.
+- `AiBackendSettings` encrypts the Worker access token with AES-GCM using a non-exportable Android Keystore key.
+- `MainActivity` sends typed messages through `AiRuntime` and displays replies.
+- `VoiceSessionService` sends recognized commands through that same `AiRuntime`, speaks successful responses through the existing TTS engine, and broadcasts replies to the activity.
+- The existing holographic avatar receives LISTENING, THINKING, SPEAKING and ERROR states.
+- Local guardian/intervention logic remains independent of remote AI.
 
-- `AiProvider`: interface for a future remote or local model adapter.
-- `AiRequest` / `AiResponse`: provider-independent request and response types.
-- `AiConversationEngine`: shared conversation entry point for typed text and
-  recognised speech transcripts.
-- Bounded conversation history and input length validation.
-- Explicit outcomes for missing configuration, invalid input, empty output and
-  provider failures.
-- Unit tests for validation, provider routing and history bounds.
+## Backend
 
-## What this does not do yet
+The backend source is in `backend/worker` and uses Cloudflare Workers AI with the allow-listed model `@cf/zai-org/glm-4.7-flash`. Provider inference credentials are managed by Cloudflare's AI binding; the Android app does not contain a provider key.
 
-No model is connected by this commit. The UI and voice service still use their
-existing placeholder responses until a provider adapter and backend are
-implemented and wired in. Do not describe this foundation as a working LLM.
+The Worker requires:
+- `JARVIS_ACCESS_TOKEN` configured as a Worker secret.
+- `RATE_LIMITS` KV namespace.
+- Workers AI enabled for the Cloudflare account.
+- HTTPS deployment URL.
 
-## Required production architecture
+See `backend/worker/README.md` for deployment and API details.
 
-1. Android app sends a minimal conversation request to an authenticated HTTPS
-   backend.
-2. Backend stores provider credentials as deployment secrets, never in Git,
-   the APK, Android resources, BuildConfig, or client preferences.
-3. Backend validates the app/session, applies rate limits and request-size
-   limits, selects an allow-listed model, and forwards the request to the model
-   provider.
-4. Backend returns a normalized response matching the app's provider-neutral
-   contract.
-5. Android displays the response and records only user-approved conversation
-   memory locally.
+## Android setup after deployment
 
-A direct provider API key stored on the tablet is not equivalent to a secure
-backend secret. Android Keystore can protect local tokens at rest, but cannot
-make a client-side provider key impossible to extract from a compromised or
-instrumented app. Do not ship a provider key in the APK.
+In JARVIS, open **CONFIGURE AI BACKEND**:
+- Worker URL: the HTTPS origin assigned by Cloudflare, without `/v1/chat`.
+- Worker access token: the same secret configured as `JARVIS_ACCESS_TOKEN`.
 
-## Tool execution boundary
+The token is encrypted locally by Android Keystore. Never commit it or paste it into source files.
 
-Model output is untrusted data. Future tool calls must use a small, explicit
-registry of typed actions. Every action must validate arguments, check local
-permissions and Hold Fast policy, request confirmation for consequential
-changes, execute through the owning app, verify the result, and report the
-actual outcome. The model must never receive arbitrary Kotlin execution,
-database access, filesystem access, or a way to weaken Sentinels enforcement.
+## API contract
 
-## Next implementation sequence
+`POST /v1/chat`
 
-1. Implement an HTTPS backend adapter for `AiProvider` and configure its
-   endpoint through a controlled build/release configuration.
-2. Add secure session authentication, server-side provider secrets, quotas,
-   timeout handling, cancellation and privacy controls.
-3. Route both text submissions and voice transcripts through one
-   `AiConversationEngine` instance.
-4. Add structured tool calling and the authenticated Hold Fast integration
-   contract.
-5. Add conversation persistence, user-visible memory controls and JEE context.
-6. Add integration tests and device validation before a release build.
+Header: `Authorization: Bearer <token>`
+
+Body:
+```json
+{
+  "messages": [
+    {"role": "user", "content": "Explain simple harmonic motion."}
+  ],
+  "max_output_tokens": 900
+}
+```
+
+Response:
+```json
+{
+  "text": "The model response",
+  "provider_id": "cloudflare-workers-ai",
+  "model_id": "@cf/zai-org/glm-4.7-flash"
+}
+```
+
+## Security and limitations
+
+- The Worker validates method/path, bearer token, message roles, message count, per-message length, body size and output token bounds.
+- It applies a KV-backed limit of 10 requests per token per 60-second bucket. KV is eventually consistent and concurrent increments may race; treat this as best-effort protection, not a billing-grade quota.
+- The Worker never returns provider exception details.
+- Android requires HTTPS and applies connection/read/call timeouts. Coroutine cancellation cancels the HTTP call.
+- Conversation context is in memory and bounded; it is not long-term memory.
+- Local focus enforcement does not call the AI service and cannot be modified by model output.
+- The model is not granted device-control tools or direct Hold Fast policy access.
+- A real provider response has not yet been verified because the Worker has not been deployed and configured.
+
+## External blockers
+
+A real end-to-end AI response requires the owner to authenticate to Cloudflare, create a KV namespace, deploy the Worker, set the Worker secret and enter the Worker URL/token in JARVIS. Physical-device testing is also required for microphone and TTS behaviour.
