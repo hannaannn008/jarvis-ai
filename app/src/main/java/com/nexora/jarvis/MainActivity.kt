@@ -80,6 +80,8 @@ class MainActivity : ComponentActivity() {
                                             ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
                                             message = "Guardian active. Local app monitoring is running."
                                         } else {
+                                            getSharedPreferences(GUARDIAN_PREFS, Context.MODE_PRIVATE)
+                                                .edit().putBoolean(GUARDIAN_ENABLED, false).apply()
                                             stopService(serviceIntent)
                                             message = "Guardian paused by user."
                                         }
@@ -158,6 +160,8 @@ class MainActivity : ComponentActivity() {
         private const val EXTRA_ACTIVE = "focus_active"
         private const val EXTRA_TITLE = "focus_title"
         private const val EXTRA_DETAIL = "focus_detail"
+        private const val GUARDIAN_PREFS = "jarvis_guardian"
+        private const val GUARDIAN_ENABLED = "guardian_enabled"
         private const val REQUEST_STATUS = 7101
         private const val REQUEST_INTERVENTION = 7102
         private const val REQUEST_NOTIFICATIONS = 7103
