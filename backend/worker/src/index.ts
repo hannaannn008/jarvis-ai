@@ -1,11 +1,17 @@
+type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+
 export interface Env {
-  AI: Ai;
+  AI: {
+    run(model: string, input: { messages: ChatMessage[]; max_tokens: number }, options?: { rejectIfBusy?: boolean }): Promise<unknown>;
+  };
   JARVIS_ACCESS_TOKEN: string;
-  RATE_LIMITS: KVNamespace;
+  RATE_LIMITS: {
+    get(key: string): Promise<string | null>;
+    put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+  };
   ALLOWED_ORIGIN?: string;
 }
 
-type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 const MODEL = "@cf/zai-org/glm-4.7-flash";
 const MAX_BODY_BYTES = 32_000;
 const MAX_MESSAGES = 20;
@@ -26,7 +32,7 @@ const json = (body: unknown, status = 200, origin = "*") =>
     }
   });
 
-function validMessages(value: unknown): value is ChatMessage[] {
+export function validMessages(value: unknown): value is ChatMessage[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_MESSAGES) return false;
   return value.every((item) =>
     item && typeof item === "object" &&
@@ -42,7 +48,7 @@ async function sha256(value: string): Promise<string> {
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function safeEqual(a: string, b: string): boolean {
+export function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -58,8 +64,7 @@ async function rateLimited(env: Env, key: string): Promise<boolean> {
   return false;
 }
 
-export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+export async function handleRequest(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get("origin") ?? "";
     const allowedOrigin = env.ALLOWED_ORIGIN || "*";
     if (request.method === "OPTIONS") {
@@ -104,12 +109,17 @@ export default {
     }
     if (!validMessages(payload.messages)) return json({ error: "invalid_messages" }, 400, allowedOrigin);
 
-    const maxTokens = Math.min(Math.max(Number(payload.max_output_tokens ?? 900), 64), 1200);
+    const requestedTokens = Number(payload.max_output_tokens ?? 900);
+    const maxTokens = Number.isFinite(requestedTokens)
+      ? Math.min(Math.max(Math.floor(requestedTokens), 64), 1200)
+      : 900;
     try {
+      if (request.signal.aborted) return json({ error: "request_cancelled" }, 408, allowedOrigin);
       const result = await env.AI.run(MODEL, {
         messages: payload.messages,
         max_tokens: maxTokens
-      }, { signal: request.signal });
+      }, { rejectIfBusy: true });
+      if (request.signal.aborted) return json({ error: "request_cancelled" }, 408, allowedOrigin);
       const answer = typeof result === "object" && result !== null && "response" in result
         ? String((result as { response: unknown }).response ?? "").trim()
         : "";
@@ -120,4 +130,8 @@ export default {
       return json({ error: "provider_unavailable" }, 503, allowedOrigin);
     }
   }
+};
+
+export default {
+  fetch: handleRequest
 };
