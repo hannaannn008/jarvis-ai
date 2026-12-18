@@ -6,7 +6,7 @@ JARVIS exists to protect study time and coordinate the study system. It is not a
 1. Read Hold Fast's read-only timetable/mission snapshot and its signature-protected live focus/break heartbeat.
 2. Read Nexora's signature-protected daily recall-slot completion state and, only after the user explicitly shares it, the aggregate real-PYQ performance summary.
 3. Observe only Android Usage Access signals that the user explicitly enables.
-4. During an active Hold Fast focus state, detect configured distraction apps only after 20 seconds of continuous foreground use; issue at most one nudge per continuous visit.
+4. During an active Hold Fast focus state, detect known social/entertainment package categories only after 20 seconds of continuous foreground use; issue at most one nudge per continuous visit.
 5. Use conservative deterministic rules to decide whether to stay quiet, nudge, or offer a visible Hold Fast handoff.
 6. Give one concise action: return to the active mission, open Nexora for a due recall slot, or resume the scheduled focus session.
 7. Record only minimal local intervention metadata.
