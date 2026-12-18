@@ -294,6 +294,13 @@ class MainActivity : ComponentActivity() {
                     voiceReply = result.response.text
                     voiceStatus = "RESPONSE READY"
                     avatarState = "STANDBY"
+                    if (voiceSessionActive) {
+                        startService(
+                            Intent(this@MainActivity, VoiceSessionService::class.java)
+                                .setAction(VoiceSessionService.ACTION_SPEAK)
+                                .putExtra(VoiceSessionService.EXTRA_SPEAK_TEXT, result.response.text)
+                        )
+                    }
                 }
                 AiTurnResult.ProviderNotConfigured -> {
                     voiceReply = "AI backend is not configured. Open CONFIGURE AI BACKEND and enter your Worker URL and access token."
