@@ -1,0 +1,165 @@
+package com.nexora.jarvis.ai
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.KeyStore
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * Small encrypted, device-local store. Nothing is synced or uploaded by this class.
+ * If the Android Keystore key is unavailable (for example after a device restore),
+ * reads fail closed and the app can continue with an empty local history.
+ */
+class LocalDataVault(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    data class Memory(val id: String, val text: String, val updatedAt: Long)
+
+    @Synchronized
+    fun loadConversation(): List<AiMessage> = readState().optJSONArray(KEY_CONVERSATION)
+        ?.let { array ->
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val role = runCatching { AiRole.valueOf(item.optString("role")) }.getOrNull()
+                    ?: return@mapNotNull null
+                if (role == AiRole.SYSTEM) return@mapNotNull null
+                val text = item.optString("content").take(MAX_MESSAGE_CHARS)
+                if (text.isBlank()) null else AiMessage(role, text)
+            }
+        }.orEmpty().takeLast(MAX_HISTORY_MESSAGES)
+
+    @Synchronized
+    fun saveConversation(messages: List<AiMessage>) {
+        val bounded = messages.asSequence()
+            .filter { it.role != AiRole.SYSTEM && it.content.isNotBlank() }
+            .map { it.copy(content = it.content.trim().take(MAX_MESSAGE_CHARS)) }
+            .toList()
+            .takeLast(MAX_HISTORY_MESSAGES)
+        val array = JSONArray()
+        bounded.forEach { array.put(JSONObject().put("role", it.role.name).put("content", it.content)) }
+        val state = readState().put(KEY_CONVERSATION, array)
+        writeState(state)
+    }
+
+    @Synchronized
+    fun memories(): List<Memory> {
+        val array = readState().optJSONArray(KEY_MEMORIES) ?: JSONArray()
+        return (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val id = item.optString("id")
+            val text = item.optString("text").trim().take(MAX_MEMORY_CHARS)
+            if (id.isBlank() || text.isBlank()) null
+            else Memory(id, text, item.optLong("updated_at"))
+        }.take(MAX_MEMORIES)
+    }
+
+    @Synchronized
+    fun addMemory(text: String): Memory? {
+        val clean = text.trim().take(MAX_MEMORY_CHARS)
+        if (clean.isBlank()) return null
+        val all = memories().toMutableList()
+        if (all.size >= MAX_MEMORIES) return null
+        if (all.any { it.text.equals(clean, ignoreCase = true) }) return null
+        val item = Memory(UUID.randomUUID().toString(), clean, System.currentTimeMillis())
+        all.add(item)
+        writeMemories(all)
+        return item
+    }
+
+    @Synchronized
+    fun updateMemory(id: String, text: String): Boolean {
+        val clean = text.trim().take(MAX_MEMORY_CHARS)
+        if (clean.isBlank()) return false
+        val all = memories().toMutableList()
+        val index = all.indexOfFirst { it.id == id }
+        if (index < 0) return false
+        if (all.any { it.id != id && it.text.equals(clean, ignoreCase = true) }) return false
+        all[index] = all[index].copy(text = clean, updatedAt = System.currentTimeMillis())
+        writeMemories(all)
+        return true
+    }
+
+    @Synchronized
+    fun deleteMemory(id: String): Boolean {
+        val all = memories().toMutableList()
+        val removed = all.removeAll { it.id == id }
+        if (removed) writeMemories(all)
+        return removed
+    }
+
+    @Synchronized
+    fun clearConversation() {
+        writeState(readState().put(KEY_CONVERSATION, JSONArray()))
+    }
+
+    private fun writeMemories(memories: List<Memory>) {
+        val array = JSONArray()
+        memories.take(MAX_MEMORIES).forEach {
+            array.put(JSONObject().put("id", it.id).put("text", it.text).put("updated_at", it.updatedAt))
+        }
+        writeState(readState().put(KEY_MEMORIES, array))
+    }
+
+    private fun readState(): JSONObject {
+        val encoded = prefs.getString(STATE, null) ?: return JSONObject()
+        return runCatching {
+            val packed = Base64.decode(encoded, Base64.NO_WRAP)
+            require(packed.size > GCM_IV_BYTES)
+            val iv = packed.copyOfRange(0, GCM_IV_BYTES)
+            val cipherText = packed.copyOfRange(GCM_IV_BYTES, packed.size)
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
+            JSONObject(String(cipher.doFinal(cipherText), Charsets.UTF_8))
+        }.getOrElse { JSONObject() }
+    }
+
+    private fun writeState(state: JSONObject) {
+        runCatching {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.ENCRYPT_MODE, getKey())
+            val encrypted = cipher.doFinal(state.toString().toByteArray(Charsets.UTF_8))
+            val packed = cipher.iv + encrypted
+            check(prefs.edit().putString(STATE, Base64.encodeToString(packed, Base64.NO_WRAP)).commit())
+        }
+    }
+
+    private fun getKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
+        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEY_STORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    companion object {
+        const val MAX_MEMORIES = 30
+        const val MAX_MEMORY_CHARS = 240
+        const val MAX_HISTORY_MESSAGES = 40
+        const val MAX_MESSAGE_CHARS = 8_000
+        private const val PREFS = "jarvis_private_local_data"
+        private const val STATE = "encrypted_state_v1"
+        private const val KEY_CONVERSATION = "conversation"
+        private const val KEY_MEMORIES = "memories"
+        private const val KEY_ALIAS = "jarvis_local_vault_v1"
+        private const val ANDROID_KEY_STORE = "AndroidKeyStore"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+        private const val GCM_IV_BYTES = 12
+        private const val GCM_TAG_BITS = 128
+    }
+}
