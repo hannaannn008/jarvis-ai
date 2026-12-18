@@ -72,6 +72,6 @@ class AiConversationEngine(
     companion object {
         const val DEFAULT_MAX_HISTORY_MESSAGES = 20
         const val DEFAULT_MAX_USER_MESSAGE_CHARACTERS = 8_000
-        const val MAX_HISTORY_CHARACTERS = 24_000
+        const val MAX_HISTORY_CHARACTERS = 20_000
     }
 }
