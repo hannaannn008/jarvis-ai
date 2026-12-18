@@ -16,7 +16,7 @@ Requires a Cloudflare account with Workers AI enabled and Wrangler authenticated
 4. Generate a long random access token locally. Do not paste it into GitHub or this chat.
 5. Set it as a Worker secret: `npx wrangler secret put JARVIS_ACCESS_TOKEN`.
 6. Deploy: `npx wrangler deploy`.
-7. Keep the token private. Enter the Worker URL and token in the JARVIS app's backend settings once that client configuration UI is available.
+7. Keep the token private. Enter the Worker URL and token in the JARVIS app's backend settings in JARVIS → CONFIGURE AI BACKEND.
 
 ## API
 
