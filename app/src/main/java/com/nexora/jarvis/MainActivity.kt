@@ -207,7 +207,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
             if (configOpen) {
                 AlertDialog(
                     onDismissRequest = { configOpen = false },
@@ -235,6 +234,7 @@ class MainActivity : ComponentActivity() {
                     },
                     dismissButton = { TextButton(onClick = { configOpen = false }) { Text("CANCEL") } }
                 )
+            }
             }
         }
     }
