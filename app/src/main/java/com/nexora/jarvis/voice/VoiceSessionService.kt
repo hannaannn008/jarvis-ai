@@ -56,6 +56,13 @@ class VoiceSessionService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> stopSession()
+            ACTION_SPEAK -> {
+                val text = intent.getStringExtra(EXTRA_SPEAK_TEXT).orEmpty()
+                if (active && text.isNotBlank()) {
+                    recognizer?.cancel()
+                    speak(text)
+                }
+            }
             ACTION_START, null -> startSession()
         }
         return START_NOT_STICKY
@@ -319,6 +326,8 @@ class VoiceSessionService : Service() {
     companion object {
         const val ACTION_START = "com.nexora.jarvis.voice.START"
         const val ACTION_STOP = "com.nexora.jarvis.voice.STOP"
+        const val ACTION_SPEAK = "com.nexora.jarvis.voice.SPEAK"
+        const val EXTRA_SPEAK_TEXT = "voice_speak_text"
         const val ACTION_EVENT = "com.nexora.jarvis.voice.EVENT"
         const val EXTRA_STATUS = "voice_status"
         const val EXTRA_AVATAR = "voice_avatar"
