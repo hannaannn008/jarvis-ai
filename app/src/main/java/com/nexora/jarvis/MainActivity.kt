@@ -2,20 +2,15 @@ package com.nexora.jarvis
 
 import android.Manifest
 import android.app.AppOpsManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Process
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,31 +26,51 @@ import androidx.core.content.ContextCompat
 import com.nexora.jarvis.focus.FocusGuardianService
 import com.nexora.jarvis.ui.HologramMentor
 import com.nexora.jarvis.ui.JarvisTheme
-import java.util.Locale
+import com.nexora.jarvis.voice.VoiceSessionService
 
 class MainActivity : ComponentActivity() {
     private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
     private var holdFastActive by mutableStateOf(false)
     private var usageAccessGranted by mutableStateOf(false)
-
     private var voiceStatus by mutableStateOf("VOICE STANDBY")
-    private var voiceReply by mutableStateOf("Systems online. Say “Hey Jarvis” after starting voice.")
+    private var voiceReply by mutableStateOf("Tap TALK TO JARVIS, then say “Hey Jarvis”.")
     private var lastHeard by mutableStateOf("")
     private var avatarState by mutableStateOf("STANDBY")
-    private var voiceSessionActive = false
-    private var avatarAwake = false
-    private var speechRecognizer: SpeechRecognizer? = null
-    private var textToSpeech: TextToSpeech? = null
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private var voiceSessionActive by mutableStateOf(false)
+
+    private val voiceReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != VoiceSessionService.ACTION_EVENT) return
+            voiceStatus = intent.getStringExtra(VoiceSessionService.EXTRA_STATUS) ?: voiceStatus
+            avatarState = intent.getStringExtra(VoiceSessionService.EXTRA_AVATAR) ?: avatarState
+            voiceSessionActive = intent.getBooleanExtra(VoiceSessionService.EXTRA_ACTIVE, false)
+            val heard = intent.getStringExtra(VoiceSessionService.EXTRA_RECOGNISED).orEmpty()
+            if (heard.isNotBlank()) {
+                lastHeard = heard
+                if (voiceStatus.startsWith("COMMAND RECEIVED")) {
+                    voiceReply = "Voice command received: $heard. Secure AI reasoning is not connected yet."
+                }
+            }
+        }
+    }
 
     private val microphonePermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) beginVoiceSession()
+        if (granted) requestNotificationPermissionOrStart()
         else {
             voiceStatus = "MICROPHONE PERMISSION DENIED"
-            voiceReply = "Microphone access is off. You can continue using text."
-            avatarState = "STANDBY"
+            voiceReply = "Microphone access is off. Text remains available."
+        }
+    }
+
+    private val notificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceService()
+        else {
+            voiceStatus = "NOTIFICATION PERMISSION REQUIRED"
+            voiceReply = "Allow notifications so Android can show the active microphone session and its Stop control."
         }
     }
 
@@ -68,11 +83,22 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         usageAccessGranted = hasUsageAccess()
+        voiceSessionActive = getSharedPreferences(VoiceSessionService.PREFS, MODE_PRIVATE)
+            .getBoolean(VoiceSessionService.KEY_ACTIVE, false)
+        if (voiceSessionActive) {
+            voiceStatus = "VOICE SESSION ACTIVE · AVAILABLE OUTSIDE JARVIS"
+            avatarState = "LISTENING"
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        initialiseSpeech()
+        ContextCompat.registerReceiver(
+            this,
+            voiceReceiver,
+            IntentFilter(VoiceSessionService.ACTION_EVENT),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         setContent {
             JarvisTheme {
                 var guardianActive by remember { mutableStateOf(false) }
@@ -103,8 +129,8 @@ class MainActivity : ComponentActivity() {
                                     onClick = { requestVoiceAccessOrStart() },
                                     shape = RoundedCornerShape(16.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF087F9C))
-                                ) { Text(if (voiceSessionActive) "LISTENING · STOP" else "TALK TO JARVIS") }
-                                OutlinedButton(onClick = { stopVoiceSession() }) { Text("MUTE") }
+                                ) { Text(if (voiceSessionActive) "STOP VOICE SESSION" else "TALK TO JARVIS") }
+                                OutlinedButton(onClick = { stopVoiceSession() }) { Text("MUTE / STOP") }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedTextField(
@@ -131,7 +157,7 @@ class MainActivity : ComponentActivity() {
                                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                                     } else if (Build.VERSION.SDK_INT >= 33 &&
                                         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                                        voiceReply = "Allow notifications, then tap ACTIVATE JARVIS again."
+                                        voiceReply = "Allow notifications, then tap ACTIVATE GUARDIAN again."
                                         requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
                                     } else {
                                         val serviceIntent = Intent(this@MainActivity, FocusGuardianService::class.java)
@@ -162,38 +188,13 @@ class MainActivity : ComponentActivity() {
                                 OutlinedButton(onClick = { syncHoldFast() }) { Text("SYNC STATUS") }
                                 OutlinedButton(onClick = { requestHoldFastIntervention() }) { Text("TEST MENTOR NUDGE") }
                             }
-                            Text("Microphone is active only during a visible, user-started listening session.", color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "Voice is user-started. The notification and Quick Settings tile provide controls outside JARVIS.",
+                                color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall
+                            )
                         }
                     }
                 }
-            }
-        }
-    }
-
-    private fun initialiseSpeech() {
-        textToSpeech = TextToSpeech(this) { result ->
-            if (result == TextToSpeech.SUCCESS) {
-                textToSpeech?.language = Locale.getDefault()
-                textToSpeech?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        runOnUiThread { avatarState = "SPEAKING"; voiceStatus = "JARVIS SPEAKING" }
-                    }
-                    override fun onDone(utteranceId: String?) {
-                        runOnUiThread {
-                            if (voiceSessionActive) {
-                                avatarState = "LISTENING"
-                                voiceStatus = "LISTENING · SAY “HEY JARVIS”"
-                                scheduleListeningRestart()
-                            } else avatarState = "STANDBY"
-                        }
-                    }
-                    @Deprecated("Required by TextToSpeech")
-                    override fun onError(utteranceId: String?) {
-                        runOnUiThread { voiceStatus = "SPEECH OUTPUT ERROR" }
-                    }
-                })
-            } else {
-                voiceStatus = "TEXT-TO-SPEECH UNAVAILABLE"
             }
         }
     }
@@ -203,139 +204,41 @@ class MainActivity : ComponentActivity() {
             stopVoiceSession()
             return
         }
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED) beginVoiceSession()
-        else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+        } else requestNotificationPermissionOrStart()
     }
 
-    private fun beginVoiceSession() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            voiceStatus = "SPEECH RECOGNITION UNAVAILABLE"
-            voiceReply = "This device has no available Android speech recognition service. Text chat remains available."
-            return
-        }
-        voiceSessionActive = true
-        avatarAwake = false
-        avatarState = "LISTENING"
-        voiceStatus = "LISTENING · SAY “HEY JARVIS”"
-        voiceReply = "Listening has started. Say “Hey Jarvis” to wake the humanoid."
-        speechRecognizer?.destroy()
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).also { recognizer ->
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    voiceStatus = if (avatarAwake) "JARVIS AWAKE · LISTENING" else "LISTENING FOR WAKE PHRASE"
-                }
-                override fun onBeginningOfSpeech() { voiceStatus = "HEARING YOU…" }
-                override fun onRmsChanged(rmsdB: Float) = Unit
-                override fun onBufferReceived(buffer: ByteArray?) = Unit
-                override fun onEndOfSpeech() { voiceStatus = "PROCESSING SPEECH…" }
-                override fun onError(error: Int) {
-                    if (!voiceSessionActive) return
-                    voiceStatus = "RECONNECTING MICROPHONE…"
-                    scheduleListeningRestart(850)
-                }
-                override fun onResults(results: Bundle?) {
-                    val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.trim().orEmpty()
-                    if (phrase.isNotBlank()) processRecognisedPhrase(phrase)
-                    else scheduleListeningRestart()
-                }
-                override fun onPartialResults(partialResults: Bundle?) = Unit
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            })
-        }
-        startListening()
+    private fun requestNotificationPermissionOrStart() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else startVoiceService()
     }
 
-    private fun startListening() {
-        if (!voiceSessionActive) return
-        val recognizer = speechRecognizer ?: return
+    private fun startVoiceService() {
+        val intent = Intent(this, VoiceSessionService::class.java).setAction(VoiceSessionService.ACTION_START)
         try {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-            }
-            recognizer.startListening(intent)
+            ContextCompat.startForegroundService(this, intent)
+            voiceStatus = "STARTING VISIBLE VOICE SESSION…"
+            voiceReply = "JARVIS voice can remain available while you switch apps or lock the screen. Use the notification Stop action to end it."
         } catch (_: Exception) {
-            voiceStatus = "COULD NOT START SPEECH RECOGNITION"
-            scheduleListeningRestart(1200)
+            voiceStatus = "VOICE SESSION COULD NOT START"
+            voiceReply = "Android prevented the microphone service from starting. Open JARVIS and try again."
         }
-    }
-
-    private fun processRecognisedPhrase(phrase: String) {
-        lastHeard = phrase
-        val wakePattern = Regex("^(hey\\s+)?jarvis[,.! ]*", RegexOption.IGNORE_CASE)
-        val wakeMatch = wakePattern.find(phrase)
-        if (wakeMatch != null) {
-            avatarAwake = true
-            avatarState = "LISTENING"
-            val command = phrase.substring(wakeMatch.range.last + 1).trim()
-            if (command.isEmpty()) {
-                voiceReply = "I'm here. What do you need?"
-                speakReply(voiceReply)
-            } else handleTextCommand(command, speak = true)
-        } else if (avatarAwake) {
-            handleTextCommand(phrase, speak = true)
-        } else {
-            voiceReply = "Wake phrase not detected. Start with “Hey Jarvis”."
-            scheduleListeningRestart()
-        }
-    }
-
-    private fun handleTextCommand(command: String, speak: Boolean = false) {
-        val clean = command.trim()
-        if (clean.equals("stop listening", true) || clean.equals("go to standby", true)) {
-            if (speak) speakReply("Returning to standby.")
-            stopVoiceSession()
-            voiceReply = "JARVIS is in standby. Text remains available."
-            return
-        }
-        if (clean.equals("stop speaking", true) || clean.equals("mute voice", true)) {
-            textToSpeech?.stop()
-            voiceReply = "Voice output muted."
-            avatarState = if (voiceSessionActive) "LISTENING" else "STANDBY"
-            return
-        }
-        avatarAwake = true
-        avatarState = "THINKING"
-        voiceReply = "I received: “$clean”. Voice input and spoken output are being connected. The remote reasoning model is not configured yet, so I will not pretend this is an AI-generated answer."
-        if (speak) speakReply(voiceReply)
-        else avatarState = "STANDBY"
-    }
-
-    private fun speakReply(text: String) {
-        val engine = textToSpeech
-        if (engine == null) {
-            voiceStatus = "VOICE OUTPUT NOT READY"
-            return
-        }
-        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_reply")
-        if (result == TextToSpeech.ERROR) voiceStatus = "SPEECH OUTPUT ERROR"
-    }
-
-    private fun scheduleListeningRestart(delay: Long = 500) {
-        if (voiceSessionActive) mainHandler.postDelayed({ startListening() }, delay)
     }
 
     private fun stopVoiceSession() {
+        startService(Intent(this, VoiceSessionService::class.java).setAction(VoiceSessionService.ACTION_STOP))
         voiceSessionActive = false
-        avatarAwake = false
-        mainHandler.removeCallbacksAndMessages(null)
-        speechRecognizer?.cancel()
-        textToSpeech?.stop()
         voiceStatus = "VOICE STANDBY"
         avatarState = "STANDBY"
     }
 
-    override fun onDestroy() {
-        stopVoiceSession()
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        textToSpeech?.shutdown()
-        textToSpeech = null
-        super.onDestroy()
+    private fun handleTextCommand(command: String) {
+        val clean = command.trim()
+        voiceReply = "Text received: “$clean”. The secure AI reasoning connection is not configured yet."
+        avatarState = "STANDBY"
     }
 
     private fun syncHoldFast() {
@@ -371,6 +274,11 @@ class MainActivity : ComponentActivity() {
         } else if (requestCode == REQUEST_INTERVENTION && resultCode == RESULT_OK) {
             holdFastSummary = "Mentor intervention delivered to Hold Fast."
         }
+    }
+
+    override fun onDestroy() {
+        try { unregisterReceiver(voiceReceiver) } catch (_: IllegalArgumentException) { }
+        super.onDestroy()
     }
 
     companion object {
