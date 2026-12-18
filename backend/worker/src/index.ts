@@ -135,7 +135,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
   if (origin) {
     if (!configuredOrigin || configuredOrigin === "*" || origin !== configuredOrigin) {
-      return respond({ error: "origin_not_allowed" }, 403);
+      return json({ error: "origin_not_allowed" }, 403);
     }
   }
   if (request.method === "OPTIONS") {
