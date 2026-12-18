@@ -57,7 +57,7 @@ export function safeEqual(a: string, b: string): boolean {
 
 async function rateLimited(env: Env, key: string): Promise<boolean> {
   const bucket = Math.floor(Date.now() / (WINDOW_SECONDS * 1000));
-  const storageKey = `minute:${key}:${bucket}`;
+  const storageKey = `hour:${key}:${bucket}`;
   const current = Number(await env.RATE_LIMITS.get(storageKey) ?? "0");
   if (current >= MAX_REQUESTS_PER_WINDOW) return true;
   await env.RATE_LIMITS.put(storageKey, String(current + 1), { expirationTtl: WINDOW_SECONDS * 2 });
@@ -129,8 +129,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       if (request.signal.aborted) return json({ error: "request_cancelled" }, 408, allowedOrigin);
       return json({ error: "provider_unavailable" }, 503, allowedOrigin);
     }
-  }
-};
+}
 
 export default {
   fetch: handleRequest
