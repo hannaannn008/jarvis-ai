@@ -19,7 +19,8 @@ object AiRuntime {
             vault.memories(),
             vault.studyContextForPrompt(),
             com.nexora.jarvis.focus.HoldFastStatusReceiver.currentSummary(context)?.text,
-            com.nexora.jarvis.focus.NexoraRecallStatusReceiver.promptSummary(context)
+            com.nexora.jarvis.focus.NexoraRecallStatusReceiver.promptSummary(context),
+            com.nexora.jarvis.focus.NexoraPerformanceSummaryReceiver.promptSummary(context)
         )
         val history = vault.loadConversation()
         val engine = AiConversationEngine(
@@ -45,14 +46,16 @@ object AiRuntime {
         memories: List<LocalDataVault.Memory>,
         studyContext: String?,
         holdFastLiveStatus: String?,
-        nexoraRecallStatus: String?
+        nexoraRecallStatus: String?,
+        nexoraPerformanceSummary: String?
     ): AiMessage {
         val approvedPreferences = memories.take(LocalDataVault.MAX_MEMORIES).map { it.text }
         val instructions = SentinelPrompt.instructions(
             userPreferences = approvedPreferences,
             holdFastSnapshot = studyContext,
             holdFastLiveStatus = holdFastLiveStatus,
-            nexoraRecallStatus = nexoraRecallStatus
+            nexoraRecallStatus = nexoraRecallStatus,
+            nexoraPerformanceSummary = nexoraPerformanceSummary
         )
         return AiMessage(AiRole.SYSTEM, instructions)
     }
