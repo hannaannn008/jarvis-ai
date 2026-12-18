@@ -42,3 +42,19 @@ The response is `{ "text": "...", "provider_id": "...", "model_id": "..." }`.
 - Responses are not cached. Prompts and outputs are sent to Cloudflare Workers AI; review Cloudflare's current data terms before using sensitive information.
 - Network/provider errors are returned as safe generic errors; provider credentials and raw exception text are never returned.
 - The backend accepts conversation messages only. It has no device-control, Hold Fast policy, or Sentinel mutation endpoint.
+
+## GitHub Actions deployment (no local computer required)
+
+The repository includes `.github/workflows/deploy-ai-backend.yml`, a manual deployment workflow. Before running it:
+
+1. In Cloudflare, create a Workers KV namespace named `RATE_LIMITS` and copy its namespace ID.
+2. In the JARVIS GitHub repository settings, add the repository variable `RATE_LIMITS_KV_ID` with that namespace ID.
+3. Add these repository Actions secrets:
+   - `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with permission to deploy Workers, manage the Worker secret, use Workers AI and write to the KV namespace.
+   - `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account ID.
+   - `JARVIS_ACCESS_TOKEN`: a random private token of at least 32 characters. Do not use a password you use elsewhere.
+4. Open GitHub Actions → **Deploy JARVIS AI backend** → **Run workflow**.
+
+The workflow installs Wrangler, configures the KV namespace ID, sets the access token as a Worker secret, and deploys the Worker. It does not print the secret in its logs. Do not add these values to source files, issues or pull requests.
+
+After deployment, use the Worker URL and the same access token in JARVIS → **CONFIGURE AI BACKEND**. If you rotate the token, update the Worker secret and the app setting together.
