@@ -37,7 +37,7 @@ The response is `{ "text": "...", "provider_id": "...", "model_id": "..." }`.
 - Provider access is through the Worker AI binding; no model API key is shipped to Android.
 - The access token is a server-side secret and must be stored by the Android app using Android Keystore encryption. Do not hard-code it.
 - Request body, message count, per-message length, output tokens, and allowed route are bounded.
-- KV-based rate limiting is 10 requests per minute per bearer token. KV is eventually consistent; this is a best-effort abuse limit, not a billing-grade global quota.
+- KV-based rate limiting is 30 requests per hour per bearer token. KV is eventually consistent; this is a best-effort abuse limit, not a billing-grade global quota.
 - CORS is not authentication. The bearer token is the authentication boundary.
 - Responses are not cached. Prompts and outputs are sent to Cloudflare Workers AI; review Cloudflare's current data terms before using sensitive information.
 - Network/provider errors are returned as safe generic errors; provider credentials and raw exception text are never returned.
