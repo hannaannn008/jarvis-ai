@@ -27,9 +27,7 @@ class FocusGuardianService : Service() {
     private val brain = MentorBrain()
     private var currentPackage: String? = null
     private var lastQueryTime = System.currentTimeMillis() - 15_000L
-    private var distractionPackage: String? = null
-    private var distractionStartedAt = 0L
-    private var lastInterventionPackage: String? = null
+    private val distractionGate = SustainedDistractionGate()
     private var distractionCount = 0
     private var lastInterventionAt = 0L
 
@@ -57,22 +55,10 @@ class FocusGuardianService : Service() {
                 it != packageName && it != HOLDFAST_PACKAGE && it != SYSTEM_UI
             }?.let(monitor::classify) ?: ActivityKind.UNKNOWN
 
-            if (kind == ActivityKind.UNKNOWN) {
-                resetDistractionWindow()
-            } else {
-                if (pkg != distractionPackage) {
-                    distractionPackage = pkg
-                    distractionStartedAt = now
-                    lastInterventionPackage = null
-                }
-                val sustainedFor = now - distractionStartedAt
-                if (sustainedFor >= DISTRACTION_GRACE_MS &&
-                    lastInterventionPackage != pkg &&
-                    now - lastInterventionAt >= INTERVENTION_COOLDOWN_MS
-                ) {
-                    lastInterventionPackage = pkg
-                    evaluateDistraction(kind, now)
-                }
+            if (distractionGate.shouldIntervene(pkg, kind, now) &&
+                now - lastInterventionAt >= INTERVENTION_COOLDOWN_MS
+            ) {
+                evaluateDistraction(kind, now)
             }
 
             handler.postDelayed(this, POLL_INTERVAL_MS)
@@ -112,9 +98,7 @@ class FocusGuardianService : Service() {
     }
 
     private fun resetDistractionWindow() {
-        distractionPackage = null
-        distractionStartedAt = 0L
-        lastInterventionPackage = null
+        distractionGate.reset()
     }
 
     private fun isHoldFastFocusFresh(now: Long): Boolean {
@@ -217,6 +201,5 @@ class FocusGuardianService : Service() {
         private const val INTERVENTION_NOTIFICATION_ID = 4108
         private const val POLL_INTERVAL_MS = 5_000L
         private const val INTERVENTION_COOLDOWN_MS = 30_000L
-        private const val DISTRACTION_GRACE_MS = 20_000L
     }
 }
