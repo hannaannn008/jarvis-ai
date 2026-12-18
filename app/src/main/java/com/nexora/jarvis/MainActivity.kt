@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import com.nexora.jarvis.ai.AiBackendSettings
 import com.nexora.jarvis.ai.AiRuntime
 import com.nexora.jarvis.ai.AiTurnResult
@@ -37,6 +38,7 @@ import com.nexora.jarvis.voice.VoiceSessionService
 class MainActivity : ComponentActivity() {
     private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
     private var holdFastActive by mutableStateOf(false)
+    private var holdFastStudySummary by mutableStateOf("Study data not synced yet.")
     private var usageAccessGranted by mutableStateOf(false)
     private var voiceStatus by mutableStateOf("VOICE STANDBY")
     private var voiceReply by mutableStateOf("Tap TALK TO JARVIS, then say “Hey Jarvis”.")
@@ -206,8 +208,10 @@ class MainActivity : ComponentActivity() {
                             Text(holdFastSummary, color = Color.White, style = MaterialTheme.typography.bodySmall)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { syncHoldFast() }) { Text("SYNC STATUS") }
+                                OutlinedButton(onClick = { syncHoldFastStudyContext() }) { Text("SYNC STUDY DATA") }
                                 OutlinedButton(onClick = { requestHoldFastIntervention() }) { Text("TEST MENTOR NUDGE") }
                             }
+                            Text(holdFastStudySummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
                             Text(
                                 "Voice is user-started. The notification and Quick Settings tile provide controls outside JARVIS.",
                                 color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall
@@ -341,6 +345,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun syncHoldFastStudyContext() {
+        val intent = Intent(ACTION_HOLDFAST_STUDY_CONTEXT)
+            .setClassName(HOLDFAST_PACKAGE, HOLDFAST_BRIDGE)
+        try {
+            startActivityForResult(intent, REQUEST_STUDY_CONTEXT)
+            holdFastStudySummary = "Requesting a read-only timetable, mission and progress snapshot…"
+        } catch (_: Exception) {
+            holdFastStudySummary = "Study-data bridge unavailable. Update Hold Fast to the companion bridge release."
+        }
+    }
+
     private fun requestHoldFastIntervention() {
         val intent = Intent(ACTION_MENTOR_INTERVENTION).setClassName(HOLDFAST_PACKAGE, HOLDFAST_BRIDGE)
             .putExtra(EXTRA_MESSAGE, "Distraction detected. Your JEE mission is still waiting. Close the detour and return to the next question.")
@@ -361,6 +376,36 @@ class MainActivity : ComponentActivity() {
                 val detail = data.getStringExtra(EXTRA_DETAIL).orEmpty()
                 holdFastSummary = if (holdFastActive) "FOCUS ACTIVE · $title · $detail" else "BREAK · $title · $detail"
             } else holdFastSummary = "Hold Fast did not return a status snapshot."
+        } else if (requestCode == REQUEST_STUDY_CONTEXT) {
+            val payload = data?.getStringExtra(EXTRA_STUDY_CONTEXT_JSON)
+            if (resultCode == RESULT_OK && !payload.isNullOrBlank()) {
+                try {
+                    val root = JSONObject(payload)
+                    val timetable = root.optJSONObject("timetable") ?: JSONObject()
+                    val progress = root.optJSONObject("progress") ?: JSONObject()
+                    val missions = root.optJSONArray("missions")
+                    val missionCount = missions?.length() ?: 0
+                    val dayType = timetable.optString("day_type", "unknown")
+                    val focusSessions = progress.optLong("completed_focus_sessions_today")
+                    val focusMinutes = progress.optLong("focus_seconds_today") / 60
+                    val missionTitles = (0 until minOf(missionCount, 3)).mapNotNull { i ->
+                        missions?.optJSONObject(i)?.optString("title")?.takeIf { it.isNotBlank() }
+                    }
+                    holdFastStudySummary = buildString {
+                        append("VERIFIED HOLD FAST SNAPSHOT · ")
+                        append(dayType.uppercase())
+                        append(" DAY · ")
+                        append("$missionCount open missions · ")
+                        append("$focusSessions completed focus sessions · ")
+                        append("$focusMinutes focus minutes today")
+                        if (missionTitles.isNotEmpty()) append("\nNext missions: " + missionTitles.joinToString(" • "))
+                    }
+                } catch (_: Exception) {
+                    holdFastStudySummary = "Hold Fast returned an unreadable study snapshot."
+                }
+            } else {
+                holdFastStudySummary = "Study context unavailable. Update Hold Fast if its bridge is older."
+            }
         } else if (requestCode == REQUEST_INTERVENTION && resultCode == RESULT_OK) {
             holdFastSummary = "Mentor intervention delivered to Hold Fast."
         }
@@ -375,15 +420,18 @@ class MainActivity : ComponentActivity() {
         private const val HOLDFAST_PACKAGE = "com.lockin.app"
         private const val HOLDFAST_BRIDGE = "com.lockin.app.JarvisBridgeActivity"
         private const val ACTION_HOLDFAST_STATUS = "com.nexora.jarvis.action.HOLDFAST_STATUS"
+        private const val ACTION_HOLDFAST_STUDY_CONTEXT = "com.nexora.jarvis.action.STUDY_CONTEXT"
         private const val ACTION_MENTOR_INTERVENTION = "com.nexora.jarvis.action.MENTOR_INTERVENTION"
         private const val EXTRA_MESSAGE = "mentor_message"
         private const val EXTRA_CONNECTED = "holdfast_connected"
         private const val EXTRA_ACTIVE = "focus_active"
         private const val EXTRA_TITLE = "focus_title"
         private const val EXTRA_DETAIL = "focus_detail"
+        private const val EXTRA_STUDY_CONTEXT_JSON = "study_context_json"
         private const val GUARDIAN_PREFS = "jarvis_guardian"
         private const val GUARDIAN_ENABLED = "guardian_enabled"
         private const val REQUEST_STATUS = 7101
+        private const val REQUEST_STUDY_CONTEXT = 7104
         private const val REQUEST_INTERVENTION = 7102
         private const val REQUEST_NOTIFICATIONS = 7103
     }
