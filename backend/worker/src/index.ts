@@ -135,7 +135,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
   if (origin) {
     if (!configuredOrigin || configuredOrigin === "*" || origin !== configuredOrigin) {
-      return json({ error: "origin_not_allowed" }, 403);
+      return respond({ error: "origin_not_allowed" }, 403);
     }
   }
   if (request.method === "OPTIONS") {
@@ -150,30 +150,33 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       "vary": "Origin"
     }});
   }
+  const responseOrigin = origin ? configuredOrigin : undefined;
+  const respond = (body: unknown, status = 200) => json(body, status, responseOrigin);
   if (request.method !== "POST" || new URL(request.url).pathname !== "/v1/chat") {
-    return json({ error: "not_found" }, 404);
+    return respond({ error: "not_found" }, 404);
   }
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
-    return json({ error: "unsupported_media_type" }, 415);
+  const contentType = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return respond({ error: "unsupported_media_type" }, 415);
   }
   const auth = request.headers.get("authorization") ?? "";
   if (!auth.startsWith("Bearer ") || auth.length <= 7 || !env.JARVIS_ACCESS_TOKEN ||
       env.JARVIS_ACCESS_TOKEN.length < 32) {
-    return json({ error: "unauthorized" }, 401);
+    return respond({ error: "unauthorized" }, 401);
   }
   const suppliedToken = auth.slice(7);
   if (suppliedToken.trim() !== suppliedToken || /\\s/.test(suppliedToken)) {
-    return json({ error: "unauthorized" }, 401);
+    return respond({ error: "unauthorized" }, 401);
   }
   const suppliedHash = await sha256(suppliedToken);
   const expectedHash = await sha256(env.JARVIS_ACCESS_TOKEN);
-  if (!safeEqual(suppliedHash, expectedHash)) return json({ error: "unauthorized" }, 401);
+  if (!safeEqual(suppliedHash, expectedHash)) return respond({ error: "unauthorized" }, 401);
 
   const declaredLengthHeader = request.headers.get("content-length");
   if (declaredLengthHeader !== null) {
     const declaredLength = Number(declaredLengthHeader);
-    if (!Number.isFinite(declaredLength) || declaredLength < 0) return json({ error: "invalid_content_length" }, 400);
-    if (declaredLength > MAX_BODY_BYTES) return json({ error: "request_too_large" }, 413);
+    if (!Number.isFinite(declaredLength) || declaredLength < 0) return respond({ error: "invalid_content_length" }, 400);
+    if (declaredLength > MAX_BODY_BYTES) return respond({ error: "request_too_large" }, 413);
   }
 
   let raw: string;
@@ -181,42 +184,42 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   try {
     raw = await request.text();
     if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-      return json({ error: "request_too_large" }, 413);
+      return respond({ error: "request_too_large" }, 413);
     }
     payload = JSON.parse(raw) as { messages?: unknown; max_output_tokens?: number };
   } catch {
-    return json({ error: "invalid_json" }, 400);
+    return respond({ error: "invalid_json" }, 400);
   }
   if (!payload || typeof payload !== "object" || !validMessages(payload.messages)) {
-    return json({ error: "invalid_messages" }, 400);
+    return respond({ error: "invalid_messages" }, 400);
   }
 
   const allowed = await checkRateLimit(env, suppliedHash);
-  if (allowed === null) return json({ error: "rate_limiter_unavailable" }, 503);
-  if (!allowed) return json({ error: "rate_limited", retry_after_seconds: WINDOW_SECONDS }, 429);
+  if (allowed === null) return respond({ error: "rate_limiter_unavailable" }, 503);
+  if (!allowed) return respond({ error: "rate_limited", retry_after_seconds: WINDOW_SECONDS }, 429);
 
   const requestedTokens = Number(payload.max_output_tokens ?? 900);
   const maxTokens = Number.isFinite(requestedTokens)
     ? Math.min(Math.max(Math.floor(requestedTokens), 64), 1200)
     : 900;
   try {
-    if (request.signal.aborted) return json({ error: "request_cancelled" }, 408);
+    if (request.signal.aborted) return respond({ error: "request_cancelled" }, 408);
     const result = await env.AI.run(MODEL, {
       messages: payload.messages,
       max_tokens: maxTokens
     }, { rejectIfBusy: true });
-    if (request.signal.aborted) return json({ error: "request_cancelled" }, 408);
+    if (request.signal.aborted) return respond({ error: "request_cancelled" }, 408);
     const answer = typeof result === "object" && result !== null &&
       "response" in result && typeof (result as { response?: unknown }).response === "string"
       ? (result as { response: string }).response.trim()
       : "";
     if (!answer || answer.length > MAX_OUTPUT_CHARS) {
-      return json({ error: answer ? "provider_response_too_large" : "empty_model_response" }, 502);
+      return respond({ error: answer ? "provider_response_too_large" : "empty_model_response" }, 502);
     }
-    return json({ text: answer, provider_id: "cloudflare-workers-ai", model_id: MODEL }, 200);
+    return respond({ text: answer, provider_id: "cloudflare-workers-ai", model_id: MODEL }, 200);
   } catch {
-    if (request.signal.aborted) return json({ error: "request_cancelled" }, 408);
-    return json({ error: "provider_unavailable" }, 503);
+    if (request.signal.aborted) return respond({ error: "request_cancelled" }, 408);
+    return respond({ error: "provider_unavailable" }, 503);
   }
 }
 
