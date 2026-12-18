@@ -16,8 +16,8 @@ const MODEL = "@cf/zai-org/glm-4.7-flash";
 const MAX_BODY_BYTES = 32_000;
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_CHARS = 8_000;
-const WINDOW_SECONDS = 60;
-const MAX_REQUESTS_PER_WINDOW = 10;
+const WINDOW_SECONDS = 3600;
+const MAX_REQUESTS_PER_WINDOW = 30;
 
 const json = (body: unknown, status = 200, origin = "*") =>
   new Response(JSON.stringify(body), {
