@@ -146,7 +146,23 @@ class LocalDataVault(context: Context) {
     }
 
     @Synchronized
+    fun setStudyContextSharingEnabled(enabled: Boolean): Boolean =
+        writeState(readState().put(KEY_STUDY_CONTEXT_SHARING, enabled))
+
+    @Synchronized
+    fun isStudyContextSharingEnabled(): Boolean =
+        readState().optBoolean(KEY_STUDY_CONTEXT_SHARING, false)
+
+    @Synchronized
+    fun clearStudyContext(): Boolean {
+        val state = readState()
+        state.remove(KEY_STUDY_CONTEXT)
+        return writeState(state)
+    }
+
+    @Synchronized
     fun studyContextForPrompt(): String? {
+        if (!isStudyContextSharingEnabled()) return null
         val context = readState().optJSONObject(KEY_STUDY_CONTEXT) ?: return null
         val generatedAt = context.optLong("generated_at_ms")
         val age = System.currentTimeMillis() - generatedAt
@@ -216,6 +232,7 @@ class LocalDataVault(context: Context) {
         private const val KEY_CONVERSATION = "conversation"
         private const val KEY_MEMORIES = "memories"
         private const val KEY_STUDY_CONTEXT = "holdfast_study_context"
+        private const val KEY_STUDY_CONTEXT_SHARING = "holdfast_context_sharing"
         private const val MAX_STUDY_CONTEXT_CHARS = 8_000
         private const val STUDY_CONTEXT_MAX_AGE_MS = 12 * 60 * 60 * 1000L
         private const val KEY_ALIAS = "jarvis_local_vault_v1"
