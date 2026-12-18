@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 data class NexoraPerformanceSummary(
     val realPyqCount: Int,
@@ -18,6 +21,8 @@ data class NexoraPerformanceSummary(
     fun promptText(): String {
         return buildString {
             append("Verified real-PYQ full-length uninterrupted mocks: $realPyqCount. ")
+            val attemptDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(latestAttemptAt))
+            append("Latest attempt date: $attemptDate. ")
             append("Latest recorded score: ${format(latestScore)}/${format(latestMax)}. ")
             append("Average score percentage across latest eligible mocks (up to 3): ${format(averagePercentLast3)}%. ")
             append("Subject aggregates: $subjectSummary. ")
@@ -125,6 +130,11 @@ class NexoraPerformanceSummaryReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        fun clear(context: Context) {
+            context.getSharedPreferences(NexoraPerformanceSummary.PREFS, Context.MODE_PRIVATE)
+                .edit().clear().apply()
+        }
+
         fun promptSummary(context: Context): String? {
             val prefs = context.getSharedPreferences(NexoraPerformanceSummary.PREFS, Context.MODE_PRIVATE)
             return prefs.getString(NexoraPerformanceSummary.KEY_TEXT, null)
