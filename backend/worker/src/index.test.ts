@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { handleRequest, validMessages, RateLimiterDO, type Env } from "./index";
+import { handleRequest, validMessages, readBoundedBody, RateLimiterDO, type Env } from "./index";
 
 function mockEnv() {
   const counts = new Map<string, number>();
@@ -50,6 +50,52 @@ describe("JARVIS Worker API", () => {
     expect(validMessages([{ role: "user", content: "one" }, { role: "user", content: "two" }])).toBe(false);
     expect(validMessages([])).toBe(false);
     expect(validMessages([{ role: "user", content: "x".repeat(8001) }])).toBe(false);
+  });
+
+  it("stops reading a chunked request as soon as the byte limit is exceeded", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(16_001));
+        if (cancelled) controller.close();
+      },
+      cancel() { cancelled = true; }
+    });
+    const oversized = new Request("https://jarvis.example.workers.dev/v1/chat", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer a-very-long-test-access-token-for-jarvis"
+      },
+      body: stream,
+      duplex: "half"
+    } as RequestInit);
+    const env = mockEnv();
+    const response = await handleRequest(oversized, env);
+    expect(response.status).toBe(413);
+    expect(env.AI.run).not.toHaveBeenCalled();
+  });
+
+  it("rejects invalid UTF-8 request bodies", async () => {
+    const requestWithInvalidUtf8 = new Request("https://jarvis.example.workers.dev/v1/chat", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer a-very-long-test-access-token-for-jarvis"
+      },
+      body: new Uint8Array([0xff, 0xfe])
+    });
+    const response = await handleRequest(requestWithInvalidUtf8, mockEnv());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "invalid_body_encoding" });
+  });
+
+  it("reads a body exactly at the configured byte limit", async () => {
+    const requestAtLimit = new Request("https://jarvis.example.workers.dev", {
+      method: "POST",
+      body: "12345"
+    });
+    expect(await readBoundedBody(requestAtLimit, 5)).toEqual({ ok: true, text: "12345" });
   });
 
   it("rejects requests without authentication", async () => {
