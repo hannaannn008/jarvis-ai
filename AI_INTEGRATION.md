@@ -59,7 +59,7 @@ Response:
 ## Security and limitations
 
 - The Worker validates method/path, bearer token, message roles, message count, per-message length, body size and output token bounds.
-- It applies a KV-backed limit of 10 requests per token per 60-second bucket. KV is eventually consistent and concurrent increments may race; treat this as best-effort protection, not a billing-grade quota.
+- It applies a KV-backed limit of 30 requests per token per 60-minute bucket. KV is eventually consistent and concurrent increments may race; treat this as best-effort protection, not a billing-grade quota.
 - The Worker never returns provider exception details.
 - Android requires HTTPS and applies connection/read/call timeouts. Coroutine cancellation cancels the HTTP call.
 - Conversation context is in memory and bounded; it is not long-term memory.
