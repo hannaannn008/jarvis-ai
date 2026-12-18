@@ -2,6 +2,8 @@
 
 ## Delivered in this branch
 
+- Deterministic, read-only mission recommendation using verified Hold Fast snapshot data; ranks priority, deadline and title, and explains the reason.
+- Unit tests for recommendation ordering and empty data.
 - Native multi-step plan editor accepts up to five user-authored reminder steps.
 - Every step is parsed and bounded locally; only the typed ScheduleReminder action is supported.
 - A visible preview is shown before approval.
