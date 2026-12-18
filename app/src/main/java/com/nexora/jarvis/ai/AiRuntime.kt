@@ -18,6 +18,20 @@ object AiRuntime {
         val token = settings.token()
         if (endpoint.isBlank() || token.isBlank()) return@withLock AiTurnResult.ProviderNotConfigured
 
+        if (history.none { it.role == AiRole.SYSTEM }) {
+            history.add(
+                0,
+                AiMessage(
+                    AiRole.SYSTEM,
+                    "You are JARVIS, a rigorous JEE Main and Advanced learning mentor. " +
+                        "Explain from first principles when needed, define symbols, show where formulas come from, " +
+                        "decode what a question asks before solving, and use clear step-by-step reasoning. " +
+                        "Adapt detail to the learner's question. Be honest about uncertainty. " +
+                        "Never claim to have changed device settings, completed tasks, or performed actions outside this chat. " +
+                        "You have no device-control tools and must never suggest bypassing focus or safety enforcement."
+                )
+            )
+        }
         val engine = AiConversationEngine(
             provider = CloudflareWorkerProvider(endpoint, token),
             maxHistoryMessages = AiConversationEngine.DEFAULT_MAX_HISTORY_MESSAGES,
