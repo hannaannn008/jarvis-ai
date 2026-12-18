@@ -127,6 +127,9 @@ class MainActivity : ComponentActivity() {
                 var memoryDraft by remember { mutableStateOf("") }
                 var editingMemoryId by remember { mutableStateOf<String?>(null) }
                 var shareStudyContext by remember { mutableStateOf(LocalDataVault(this@MainActivity).isStudyContextSharingEnabled()) }
+                var reminderOpen by remember { mutableStateOf(false) }
+                var reminderTitle by remember { mutableStateOf("Revise the next JEE topic") }
+                var reminderDelay by remember { mutableStateOf("30") }
                 var endpointDraft by remember { mutableStateOf(AiBackendSettings(this@MainActivity).endpoint()) }
                 var tokenDraft by remember { mutableStateOf("") }
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF050A13)) {
@@ -180,6 +183,7 @@ class MainActivity : ComponentActivity() {
                             }
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { reminderOpen = true }) { Text("STUDY REMINDER") }
                                 OutlinedButton(onClick = { memoryOpen = true; memoryDraft = ""; editingMemoryId = null; refreshLocalData() }) { Text("MEMORY & HISTORY") }
                                 OutlinedButton(onClick = { endpointDraft = AiBackendSettings(this@MainActivity).endpoint(); tokenDraft = ""; configOpen = true }) { Text("CONFIGURE AI BACKEND") }
                             }
@@ -231,6 +235,39 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            if (reminderOpen) {
+                AlertDialog(
+                    onDismissRequest = { reminderOpen = false },
+                    title = { Text("JARVIS · STUDY REMINDER") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("This creates a one-time local notification. Nothing is scheduled until you confirm.")
+                            OutlinedTextField(value = reminderTitle, onValueChange = { reminderTitle = it.take(100) }, label = { Text("Reminder") }, singleLine = true)
+                            OutlinedTextField(value = reminderDelay, onValueChange = { reminderDelay = it.filter(Char::isDigit).take(5) }, label = { Text("Minutes from now (1–10080)") }, singleLine = true)
+                            TextButton(onClick = {
+                                StudyReminderWorker.cancelAll(this@MainActivity)
+                                voiceReply = "Pending JARVIS study reminders cancelled."
+                            }) { Text("CANCEL ALL PENDING REMINDERS") }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            val delay = reminderDelay.toLongOrNull()
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                voiceReply = "Enable JARVIS notifications in Android Settings, then schedule again."
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                            } else if (delay == null || StudyReminderWorker.schedule(this@MainActivity, reminderTitle, delay) == null) {
+                                voiceReply = "Reminder not scheduled. Enter a title and a delay from 1 to 10080 minutes."
+                            } else {
+                                voiceReply = "Study reminder scheduled locally."
+                                reminderOpen = false
+                            }
+                        }) { Text("CONFIRM & SCHEDULE") }
+                    },
+                    dismissButton = { TextButton(onClick = { reminderOpen = false }) { Text("CANCEL") } }
+                )
+            }
             if (memoryOpen) {
                 AlertDialog(
                     onDismissRequest = { memoryOpen = false },
