@@ -107,6 +107,14 @@ class MainActivity : ComponentActivity() {
         usageAccessGranted = hasUsageAccess()
         nexoraRecallSummary = com.nexora.jarvis.focus.NexoraRecallStatusReceiver.promptSummary(this)
             ?: "No valid Nexora recall status received for today."
+        val liveHoldFast = com.nexora.jarvis.focus.HoldFastStatusReceiver.currentSummary(this)
+        if (liveHoldFast != null) {
+            holdFastActive = liveHoldFast.active
+            holdFastSummary = liveHoldFast.text
+        } else {
+            holdFastActive = false
+            holdFastSummary = "No fresh Hold Fast status · sync the companion app."
+        }
         voiceSessionActive = getSharedPreferences(VoiceSessionService.PREFS, MODE_PRIVATE)
             .getBoolean(VoiceSessionService.KEY_ACTIVE, false)
         if (voiceSessionActive) {
