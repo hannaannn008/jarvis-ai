@@ -37,6 +37,9 @@ import com.nexora.jarvis.focus.FocusGuardianService
 import com.nexora.jarvis.ui.HologramMentor
 import com.nexora.jarvis.ui.JarvisTheme
 import com.nexora.jarvis.voice.VoiceSessionService
+import com.nexora.jarvis.study.StudyPlanEngine
+import com.nexora.jarvis.study.JarvisAction
+import com.nexora.jarvis.study.StudyReminderWorker
 
 class MainActivity : ComponentActivity() {
     private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
@@ -128,6 +131,9 @@ class MainActivity : ComponentActivity() {
                 var editingMemoryId by remember { mutableStateOf<String?>(null) }
                 var shareStudyContext by remember { mutableStateOf(LocalDataVault(this@MainActivity).isStudyContextSharingEnabled()) }
                 var reminderOpen by remember { mutableStateOf(false) }
+                var planOpen by remember { mutableStateOf(false) }
+                var planTitle by remember { mutableStateOf("JEE revision sequence") }
+                var planLines by remember { mutableStateOf("15|Revise the next topic\\n60|Solve related PYQs") }
                 var reminderTitle by remember { mutableStateOf("Revise the next JEE topic") }
                 var reminderDelay by remember { mutableStateOf("30") }
                 var endpointDraft by remember { mutableStateOf(AiBackendSettings(this@MainActivity).endpoint()) }
@@ -184,6 +190,7 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { reminderOpen = true }) { Text("STUDY REMINDER") }
+                                OutlinedButton(onClick = { planOpen = true }) { Text("MULTI-STEP PLAN") }
                                 OutlinedButton(onClick = { memoryOpen = true; memoryDraft = ""; editingMemoryId = null; refreshLocalData() }) { Text("MEMORY & HISTORY") }
                                 OutlinedButton(onClick = { endpointDraft = AiBackendSettings(this@MainActivity).endpoint(); tokenDraft = ""; configOpen = true }) { Text("CONFIGURE AI BACKEND") }
                             }
@@ -235,6 +242,60 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            if (planOpen) {
+                val previewPlan = StudyPlanEngine.parseReminderPlan(planTitle, planLines)
+                AlertDialog(
+                    onDismissRequest = { planOpen = false },
+                    title = { Text("JARVIS · MULTI-STEP PLAN") },
+                    text = {
+                        Column(
+                            modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Create up to five one-time reminders. Each line uses: minutes from now | reminder title. Nothing runs until you approve the exact preview.")
+                            OutlinedTextField(value = planTitle, onValueChange = { planTitle = it.take(100) }, label = { Text("Plan name") }, singleLine = true)
+                            OutlinedTextField(
+                                value = planLines,
+                                onValueChange = { planLines = it.take(700) },
+                                label = { Text("Steps · one per line") },
+                                minLines = 3,
+                                maxLines = 5
+                            )
+                            if (previewPlan == null) {
+                                Text("Enter 1–5 valid steps. Delay must be 1–10080 minutes.")
+                            } else {
+                                Text("PREVIEW · ${previewPlan.steps.size} STEPS")
+                                previewPlan.steps.forEachIndexed { index, step ->
+                                    val action = step.action as JarvisAction.ScheduleReminder
+                                    Text("${index + 1}. In ${action.delayMinutes} min: ${action.title}")
+                                }
+                            }
+                            Text("Only local reminders are supported. No Hold Fast task or focus setting is changed.")
+                        }
+                    },
+                    confirmButton = {
+                        Button(enabled = previewPlan != null, onClick = {
+                            val plan = previewPlan
+                            if (plan != null && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                voiceReply = "Enable JARVIS notifications in Android Settings, then approve the plan again."
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                            } else if (plan != null) {
+                                val digest = StudyPlanEngine.approvalDigest(plan)
+                                val result = StudyPlanEngine.execute(plan, digest) { action ->
+                                    when (action) {
+                                        is JarvisAction.ScheduleReminder ->
+                                            StudyReminderWorker.schedule(this@MainActivity, action.title, action.delayMinutes) != null
+                                    }
+                                }
+                                voiceReply = result.message + " Completed: ${result.completedSteps}/${plan.steps.size}."
+                                planOpen = false
+                            }
+                        }) { Text("APPROVE & EXECUTE PLAN") }
+                    },
+                    dismissButton = { TextButton(onClick = { planOpen = false }) { Text("CANCEL") } }
+                )
+            }
             if (reminderOpen) {
                 AlertDialog(
                     onDismissRequest = { reminderOpen = false },
