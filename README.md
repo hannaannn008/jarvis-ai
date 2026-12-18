@@ -2,36 +2,49 @@
 
 A separate Android AI mentor and focus companion for Hold Fast. JARVIS owns its own app, UI, storage, settings, and release lifecycle. Hold Fast remains the focus-enforcement app.
 
-## Product design
+## Product architecture
 
-JARVIS is the mentor and animated interface; Hold Fast enforces the focus rules the owner configured. The apps communicate through a narrow Android activity-result bridge. JARVIS can read a focus-state snapshot and request a visible mentor nudge. The bridge does not silently change Hold Fast policies or block device settings.
+- **JARVIS:** conversation, AI reasoning, JEE tutoring, planning, memory and authorised actions.
+- **Hold Fast:** source of truth for timetable, tasks, study sessions and progress.
+- **Sentinels / focus enforcement:** deterministic policy remains with the app that owns the relevant restriction. AI may recommend or request an action, but cannot silently weaken enforcement.
 
-The visual direction is a futuristic animated humanoid with a holographic HUD, moving scan lines, breathing motion, eye blinking, and mentor gestures.
+The apps remain separate Android packages. Cross-app communication uses a narrow, user-visible Android activity-result bridge. Do not introduce shared database access or unrestricted cross-app commands.
 
 ## Implemented in the current source tree
 
 - Native Kotlin Android app using Jetpack Compose.
 - Separate application ID: `com.nexora.jarvis`.
 - Animated holographic humanoid rendered natively in Compose Canvas.
-- Offline deterministic mentor decision engine with confidence gating and escalating but respectful reminders.
+- Offline deterministic mentor decision engine with confidence gating and respectful reminders.
 - Opt-in foreground guardian using Android Usage Access to observe foreground app transitions.
 - Local-only app classification for a small set of known social and entertainment apps. Browsers and YouTube remain UNKNOWN to avoid misclassifying JEE lessons.
 - Five-second polling target while the foreground service is active; Android scheduling and device conditions can delay it.
 - Mentor alerts are notifications. JARVIS does not silently close apps or take over the screen.
-- User-visible Hold Fast bridge: read-only focus status snapshot and an intervention prompt. Caller identity is checked through the activity-result caller component.
+- User-visible Hold Fast bridge for a read-only focus status snapshot and a visible intervention prompt.
 - Explicit Usage Access and notification-permission onboarding.
-- User-enabled guardian state can be restored after reboot where Android permits it.
-- GitHub Actions builds a debug APK and runs unit tests.
+- Basic user-started voice session using Android SpeechRecognizer and TextToSpeech.
+- Persistent notification with a Stop action and a user-added Quick Settings tile for voice-session controls.
+- Provider-neutral AI request/response contracts and a bounded conversation engine foundation.
+- GitHub Actions workflow for unit tests and debug APK assembly/upload on pushes or pull requests targeting `main`.
 
-## Not implemented yet
+## Not implemented or not yet connected
 
-- Full voice input/output.
-- Persistent JEE mission editor, subject/chapter context, and long-term memory.
-- Remote high-reasoning model provider or secure server proxy.
-- Advanced diagnostics with P50/P95/P99 latency measurements.
-- Automated end-to-end tests between both installed apps.
-- Physical-device validation on the Lenovo Tab M8 Android 13.
-- Signed production release.
+- No real LLM/model provider is connected. Text and voice commands still use placeholder responses.
+- The new AI conversation engine is not yet wired into the text UI or voice service.
+- No HTTPS backend/proxy, server-side provider secrets, session authentication, quotas or provider adapter.
+- No persistent chat history, user-controlled long-term memory, JEE mission editor or adaptive tutoring workflow.
+- No complete structured tool-calling/action registry.
+- Hold Fast integration has not yet been revalidated against the current Hold Fast source and installed app.
+- Continuous wake-word recognition reliability across screen-off/lock-screen states is not verified on the target tablet.
+- No automated end-to-end tests between both installed apps.
+- No physical-device validation on the Lenovo Tab M8 Android 13.
+- No signed production release.
+
+## Voice and Android boundaries
+
+Voice is explicitly user-started. The microphone session is visible through Android's foreground-service notification and can be stopped by the user. The Quick Settings tile is an additional user-controlled entry point.
+
+This is not a system-owned, always-on hotword detector. Android may stop or restrict background work, speech recognition providers may behave differently, and battery/network conditions may interrupt recognition. No automatic microphone start at boot or after force-stop is implemented.
 
 ## Privacy and app classification
 
@@ -42,12 +55,23 @@ The visual direction is a futuristic animated humanoid with a holographic HUD, m
 - The guardian is user-controlled and displays an ongoing foreground-service notification.
 - The user can pause the guardian from JARVIS. Boot restoration happens only if the user previously enabled it.
 
+## AI security architecture
+
+1. Android sends minimal conversation requests to an authenticated HTTPS backend.
+2. Provider credentials are deployment secrets on the backend, never embedded in the APK or committed to Git.
+3. The backend validates sessions, applies rate limits and request-size limits, selects an allow-listed model and normalizes provider responses.
+4. Android routes text and recognised speech through the same conversation engine.
+5. Model output is untrusted. Tool actions must be registered, typed, validated, permission-checked and confirmed when consequential.
+6. AI cannot execute arbitrary Kotlin, access the database/filesystem directly, or bypass Sentinels/Hold Fast policy.
+
+Android Keystore can protect local tokens at rest, but cannot make a client-side provider API key impossible to extract from an instrumented client. A backend proxy is the preferred production design.
+
 ## Reliability and response-time target
 
-- Target: begin a local mentor intervention within 5 seconds of a recognized distraction transition while the foreground service is running and permissions are granted.
-- This is a target, not a guarantee. Android may delay background work, restrict services, revoke permissions, or stop the process.
-- Local action is independent of any remote model so network latency cannot delay a basic intervention.
-- Release gates require successful CI, automated tests, and real-device validation. No zero-defect or always-on guarantee is made.
+- Local intervention should not wait for remote model responses.
+- A five-second local intervention target is an engineering target, not a guarantee. Android may delay background work or restrict services.
+- Remote AI latency depends on network, provider, model, context, quotas and server load.
+- Release gates require successful CI, automated tests and real-device validation. No zero-defect or always-on guarantee is made.
 
 ## Android control and recovery boundary
 
@@ -55,35 +79,18 @@ An ordinary Android app cannot make itself impossible to uninstall or force-stop
 
 A properly provisioned Android Enterprise / Device Owner kiosk deployment is a separate, owner-managed device configuration. It is not part of this JARVIS build and must retain a documented recovery path.
 
-## AI architecture
-
-1. **Local deterministic core:** event classification, confidence checks, intervention selection, and fallback messages.
-2. **Optional remote reasoning provider:** deeper contextual reasoning can be added through a server-side proxy or adult-managed provider configuration. API secrets must never be embedded in the APK or committed to Git.
-3. **Provider abstraction:** a future model/provider can be changed without rewriting the app.
-4. **Latency budget:** local action first; remote reasoning may enrich later but must not block time-critical alerts.
-
-A powerful model is not created by an interface or app label. Actual reasoning capability depends on the provider, model, context window, network, cost, and rate limits.
-
-## Hold Fast bridge
-
-- Hold Fast package: `com.lockin.app`.
-- JARVIS package: `com.nexora.jarvis`.
-- Status action returns whether a focus session is active, its title, detail, and kind.
-- Intervention action displays a Hold Fast confirmation prompt. The user can open Hold Fast or dismiss it.
-- The bridge checks that the caller started the activity for a result and that the calling package is JARVIS.
-- The bridge does not expose commands to disable Hold Fast, change its app allowlist, alter device-owner settings, or bypass the user's recovery controls.
-- If Hold Fast is missing or the bridge is outdated, JARVIS continues in local-only mode.
-
 ## Device target
 
-Initial target: Lenovo Tab M8 running Android 13. Animation and background work should remain lightweight for modest CPU, memory, and battery budgets. Device-specific capabilities must be detected rather than assumed.
+Initial target: Lenovo Tab M8 TB301XU running Android 13. Animation and background work should remain lightweight for modest CPU, memory and battery budgets. Device-specific capabilities must be detected rather than assumed.
 
 ## Development gates
 
-1. Keep both apps as separate Android packages and repositories.
-2. Build and test the Hold Fast bridge.
-3. Build JARVIS local monitoring, permissions onboarding, and intervention engine.
-4. Verify cross-app status and intervention flows on-device.
-5. Add voice, mission context, diagnostics, and optional model-provider support.
-6. Run static analysis, unit tests, instrumentation tests, battery/latency tests, and real-device validation.
-7. Publish a signed release only after signing-key handling and recovery procedures are verified.
+1. Verify both repositories and the Hold Fast bridge contract.
+2. Complete the provider-neutral conversation engine and tests.
+3. Implement an authenticated HTTPS backend and provider adapter with server-side secrets.
+4. Route text and voice through the same AI conversation engine.
+5. Add explicit, validated tool calling and scoped Hold Fast actions.
+6. Add JEE context, chat persistence and user-controlled memory.
+7. Add integration tests, diagnostics, latency and battery tests.
+8. Validate on the Lenovo tablet, including voice interruption, lock-screen behaviour, recovery and privacy.
+9. Produce a signed release only after signing-key handling and recovery procedures are verified.
