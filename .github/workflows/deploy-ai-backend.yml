@@ -29,6 +29,11 @@ jobs:
           test "${#JARVIS_ACCESS_TOKEN}" -ge 32 || (echo "JARVIS_ACCESS_TOKEN must contain at least 32 characters" && exit 1)
       - name: Install Wrangler
         run: npm install --no-audit --no-fund
+      - name: Verify backend before deployment
+        run: |
+          npm run typecheck
+          npm test
+          npm run deploy:dry-run
       - name: Set Worker access token
         run: printf '%s' "$JARVIS_ACCESS_TOKEN" | npx wrangler secret put JARVIS_ACCESS_TOKEN
       - name: Deploy Worker
