@@ -10,6 +10,8 @@ on:
       - feature/phase-3-approved-study-reminders
       - feature/phase-4-intelligent-planning-actions
       - feature/phase-5-production-hardening-release
+      - feature/sentinel-release-candidate-v2
+      - feature/sentinel-guardian-reliability-v3
   pull_request:
     branches:
       - main
@@ -17,6 +19,7 @@ on:
       - feature/phase-3-approved-study-reminders
       - feature/phase-4-intelligent-planning-actions
       - feature/phase-5-production-hardening-release
+      - feature/sentinel-release-candidate-v2
 
 permissions:
   contents: read
