@@ -15,7 +15,7 @@ object AiRuntime {
         if (endpoint.isBlank() || token.isBlank()) return@withLock AiTurnResult.ProviderNotConfigured
 
         val vault = LocalDataVault(context)
-        val system = buildSystemPrompt(vault.memories(), JeeTutorEngine.detectIntent(userText))
+        val system = buildSystemPrompt(vault.memories(), JeeTutorEngine.detectIntent(userText), vault.studyContextForPrompt())
         val history = vault.loadConversation()
         val engine = AiConversationEngine(
             provider = CloudflareWorkerProvider(endpoint, token),
@@ -36,7 +36,7 @@ object AiRuntime {
         LocalDataVault(context).clearConversation()
     }
 
-    private fun buildSystemPrompt(memories: List<LocalDataVault.Memory>, intent: TutorIntent): AiMessage {
+    private fun buildSystemPrompt(memories: List<LocalDataVault.Memory>, intent: TutorIntent, studyContext: String?): AiMessage {
         val memoryContext = memories.take(LocalDataVault.MAX_MEMORIES)
             .joinToString("\n") { "- " + it.text.take(LocalDataVault.MAX_MEMORY_CHARS) }
         val base = JeeTutorEngine.instructions(intent)
