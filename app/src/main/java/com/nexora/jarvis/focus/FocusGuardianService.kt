@@ -194,7 +194,7 @@ class FocusGuardianService : Service() {
         private const val HOLDFAST_STATUS_PREFS = "jarvis_holdfast_status"
         private const val HOLDFAST_FOCUS_ACTIVE = "focus_active"
         private const val HOLDFAST_CHECKED_AT = "checked_at_ms"
-        private const val HOLDFAST_STATUS_MAX_AGE_MS = 10 * 60 * 1000L
+        private const val HOLDFAST_STATUS_MAX_AGE_MS = 90_000L
         private const val CHANNEL_ID = "jarvis_guardian"
         private const val INTERVENTION_CHANNEL_ID = "jarvis_interventions"
         private const val NOTIFICATION_ID = 4107
