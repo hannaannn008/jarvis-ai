@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
                 var memoryOpen by remember { mutableStateOf(false) }
                 var memoryDraft by remember { mutableStateOf("") }
                 var editingMemoryId by remember { mutableStateOf<String?>(null) }
+                var shareStudyContext by remember { mutableStateOf(LocalDataVault(this@MainActivity).isStudyContextSharingEnabled()) }
                 var endpointDraft by remember { mutableStateOf(AiBackendSettings(this@MainActivity).endpoint()) }
                 var tokenDraft by remember { mutableStateOf("") }
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF050A13)) {
@@ -264,6 +265,23 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Divider()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = shareStudyContext,
+                                    onCheckedChange = {
+                                        shareStudyContext = it
+                                        LocalDataVault(this@MainActivity).setStudyContextSharingEnabled(it)
+                                    }
+                                )
+                                Text("Allow recent Hold Fast study data in AI requests")
+                            }
+                            Text("Off by default. When enabled, a synced snapshot may be sent with your next AI question for up to 12 hours.")
+                            TextButton(onClick = {
+                                LocalDataVault(this@MainActivity).clearStudyContext()
+                                LocalDataVault(this@MainActivity).setStudyContextSharingEnabled(false)
+                                shareStudyContext = false
+                                holdFastStudySummary = "Saved Hold Fast context cleared."
+                            }) { Text("CLEAR SYNCED STUDY DATA") }
                             Text("Conversation history: " + conversation.size + " displayed entries")
                             TextButton(onClick = {
                                 lifecycleScope.launch {
