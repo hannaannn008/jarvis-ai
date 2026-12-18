@@ -40,6 +40,8 @@ import com.nexora.jarvis.voice.VoiceSessionService
 import com.nexora.jarvis.study.StudyPlanEngine
 import com.nexora.jarvis.study.JarvisAction
 import com.nexora.jarvis.study.StudyReminderWorker
+import com.nexora.jarvis.study.LocalStudyAdvisor
+import com.nexora.jarvis.study.StudyTask
 
 class MainActivity : ComponentActivity() {
     private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
@@ -572,6 +574,16 @@ class MainActivity : ComponentActivity() {
                     val progress = root.optJSONObject("progress") ?: JSONObject()
                     val missions = root.optJSONArray("missions")
                     val missionCount = missions?.length() ?: 0
+                    val tasks = (0 until minOf(missionCount, 15)).mapNotNull { i ->
+                        missions?.optJSONObject(i)?.let { item ->
+                            StudyTask(
+                                title = item.optString("title").take(160),
+                                priority = item.optString("priority"),
+                                dueYmd = item.optInt("due_ymd")
+                            )
+                        }
+                    }
+                    val recommendation = LocalStudyAdvisor.recommend(tasks)
                     val dayType = timetable.optString("day_type", "unknown")
                     val focusSessions = progress.optLong("completed_focus_sessions_today")
                     val focusMinutes = progress.optLong("focus_seconds_today") / 60
@@ -586,6 +598,7 @@ class MainActivity : ComponentActivity() {
                         append("$focusSessions completed focus sessions · ")
                         append("$focusMinutes focus minutes today")
                         if (missionTitles.isNotEmpty()) append("\nNext missions: " + missionTitles.joinToString(" • "))
+                        if (recommendation != null) append("\nLOCAL SUGGESTION: " + recommendation.title + " (" + recommendation.reason + ")")
                     }
                 } catch (_: Exception) {
                     holdFastStudySummary = "Hold Fast returned an unreadable study snapshot."
