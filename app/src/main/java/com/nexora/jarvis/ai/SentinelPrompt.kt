@@ -6,7 +6,8 @@ object SentinelPrompt {
         userPreferences: List<String>,
         holdFastSnapshot: String?,
         holdFastLiveStatus: String?,
-        nexoraRecallStatus: String?
+        nexoraRecallStatus: String?,
+        nexoraPerformanceSummary: String?
     ): String {
         val sections = mutableListOf(
             """
@@ -42,6 +43,10 @@ object SentinelPrompt {
         if (!holdFastLiveStatus.isNullOrBlank()) {
             sections += "VERIFIED LIVE HOLD FAST FOCUS STATE (newest authenticated heartbeat):\\n" +
                 holdFastLiveStatus.take(500)
+        }
+        if (!nexoraPerformanceSummary.isNullOrBlank()) {
+            sections += "USER-APPROVED NEXORA REAL-PYQ PERFORMANCE AGGREGATE (verified source classification; no question-level data):\\n" +
+                nexoraPerformanceSummary.take(1800)
         }
         if (!nexoraRecallStatus.isNullOrBlank()) {
             sections += "VERIFIED NEXORA DAILY RECALL STATUS (read-only aggregate):\n" +
