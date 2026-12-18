@@ -44,14 +44,38 @@ class FocusGuardianService : Service() {
             }
 
             val now = System.currentTimeMillis()
-            if (!getSystemService(PowerManager::class.java).isInteractive) {
+            val powerManager = getSystemService(PowerManager::class.java)
+            if (powerManager?.isInteractive != true) {
+                // Advance the query cursor while asleep. Otherwise wake-up can replay old
+                // foreground events from the locked interval and misidentify the active app.
+                lastQueryTime = now
                 currentPackage = null
                 resetDistractionWindow()
                 updateGuardianNotification("Display is off · distraction timer paused")
                 handler.postDelayed(this, POLL_INTERVAL_MS)
                 return
             }
-            currentPackage = monitor.updateForegroundPackage(currentPackage, lastQueryTime, now)
+
+            // Wall-clock corrections must not create an oversized or reversed UsageEvents window.
+            if (now <= lastQueryTime) {
+                lastQueryTime = now
+                currentPackage = null
+                resetDistractionWindow()
+                updateGuardianNotification("Device time changed · waiting for fresh app activity")
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
+
+            currentPackage = try {
+                monitor.updateForegroundPackage(currentPackage, lastQueryTime, now)
+            } catch (_: SecurityException) {
+                currentPackage = null
+                resetDistractionWindow()
+                setGuardianEnabled(false)
+                updateGuardianNotification("Usage Access was revoked. Re-enable it in Android Settings.")
+                stopSelf()
+                return
+            }
             lastQueryTime = now
 
             val pkg = currentPackage
