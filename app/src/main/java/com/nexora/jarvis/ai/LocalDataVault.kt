@@ -171,6 +171,38 @@ class LocalDataVault(context: Context) {
     }
 
     @Synchronized
+    fun appendActionAudit(planTitle: String, outcome: String, completedSteps: Int): Boolean {
+        val safeTitle = planTitle.trim().take(100)
+        val safeOutcome = outcome.trim().take(40)
+        if (safeTitle.isBlank() || safeOutcome.isBlank()) return false
+        val state = readState()
+        val old = state.optJSONArray(KEY_ACTION_AUDIT) ?: JSONArray()
+        val next = JSONArray()
+        for (i in (old.length() - 49).coerceAtLeast(0) until old.length()) {
+            old.optJSONObject(i)?.let(next::put)
+        }
+        next.put(JSONObject()
+            .put("at", System.currentTimeMillis())
+            .put("plan", safeTitle)
+            .put("outcome", safeOutcome)
+            .put("completed_steps", completedSteps.coerceIn(0, 5)))
+        return writeState(state.put(KEY_ACTION_AUDIT, next))
+    }
+
+    @Synchronized
+    fun recentActionAudit(): List<String> {
+        val array = readState().optJSONArray(KEY_ACTION_AUDIT) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            val item = array.optJSONObject(i) ?: return@mapNotNull null
+            val title = item.optString("plan").take(100)
+            val outcome = item.optString("outcome").take(40)
+            val steps = item.optInt("completed_steps").coerceIn(0, 5)
+            if (title.isBlank() || outcome.isBlank()) null
+            else "$outcome · $title · $steps steps"
+        }.takeLast(10).reversed()
+    }
+
+    @Synchronized
     fun clearConversation() {
         writeState(readState().put(KEY_CONVERSATION, JSONArray()))
     }
@@ -232,6 +264,7 @@ class LocalDataVault(context: Context) {
         private const val KEY_CONVERSATION = "conversation"
         private const val KEY_MEMORIES = "memories"
         private const val KEY_STUDY_CONTEXT = "holdfast_study_context"
+        private const val KEY_ACTION_AUDIT = "action_audit"
         private const val KEY_STUDY_CONTEXT_SHARING = "holdfast_context_sharing"
         private const val MAX_STUDY_CONTEXT_CHARS = 8_000
         private const val STUDY_CONTEXT_MAX_AGE_MS = 12 * 60 * 60 * 1000L
