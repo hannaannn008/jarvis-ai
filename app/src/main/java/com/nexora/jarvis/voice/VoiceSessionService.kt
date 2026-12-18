@@ -163,15 +163,14 @@ class VoiceSessionService : Service() {
                 aiJob = serviceScope.launch {
                     when (val result = AiRuntime.send(applicationContext, command)) {
                         is AiTurnResult.Success -> {
-                            emit("JARVIS RESPONSE READY", "SPEAKING", true)
+                            emit("JARVIS RESPONSE READY", "SPEAKING", true, reply = result.response.text)
                             speak(result.response.text)
                         }
                         AiTurnResult.ProviderNotConfigured -> {
-                            emit("AI SETUP REQUIRED", "ERROR", true)
+                            emit("AI SETUP REQUIRED", "ERROR", true, reply = "AI backend is not configured. Open JARVIS and use Configure AI Backend to connect it.")
                             speak("The AI backend is not configured. Open JARVIS and use Configure AI Backend to connect it.")
                         }
                         is AiTurnResult.ProviderFailure -> {
-                            emit("AI REQUEST FAILED", "ERROR", true)
                             val message = when (result.category) {
                                 FailureCategory.NETWORK -> "Network unavailable. Local JARVIS functions remain active."
                                 FailureCategory.AUTHENTICATION -> "Backend authentication failed. Check the saved access token in JARVIS."
@@ -179,6 +178,7 @@ class VoiceSessionService : Service() {
                                 FailureCategory.SERVER -> "The AI service is temporarily unavailable."
                                 FailureCategory.UNKNOWN -> "I could not complete that request."
                             }
+                            emit("AI REQUEST FAILED", "ERROR", true, reply = message)
                             speak(message)
                         }
                         else -> {
@@ -254,12 +254,13 @@ class VoiceSessionService : Service() {
         stopSelf()
     }
 
-    private fun emit(status: String, avatar: String, listening: Boolean, recognised: String = "") {
+    private fun emit(status: String, avatar: String, listening: Boolean, recognised: String = "", reply: String = "") {
         val event = Intent(ACTION_EVENT).setPackage(packageName)
             .putExtra(EXTRA_STATUS, status)
             .putExtra(EXTRA_AVATAR, avatar)
             .putExtra(EXTRA_ACTIVE, listening)
             .putExtra(EXTRA_RECOGNISED, recognised)
+            .putExtra(EXTRA_REPLY, reply)
         sendBroadcast(event)
         if (active) {
             val detail = if (avatar == "SPEAKING") "JARVIS is speaking · tap Stop to end" else "Microphone session active · tap Stop to end"
@@ -323,6 +324,7 @@ class VoiceSessionService : Service() {
         const val EXTRA_AVATAR = "voice_avatar"
         const val EXTRA_ACTIVE = "voice_active"
         const val EXTRA_RECOGNISED = "voice_recognised"
+        const val EXTRA_REPLY = "voice_reply"
         const val PREFS = "jarvis_voice"
         const val KEY_ACTIVE = "voice_active"
         private const val CHANNEL_ID = "jarvis_voice_session"
