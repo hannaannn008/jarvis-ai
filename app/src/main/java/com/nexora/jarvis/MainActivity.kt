@@ -15,6 +15,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +30,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import com.nexora.jarvis.ai.AiBackendSettings
 import com.nexora.jarvis.ai.AiRuntime
+import com.nexora.jarvis.ai.LocalDataVault
 import com.nexora.jarvis.ai.AiTurnResult
 import com.nexora.jarvis.ai.FailureCategory
 import com.nexora.jarvis.focus.FocusGuardianService
@@ -46,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var avatarState by mutableStateOf("STANDBY")
     private var voiceSessionActive by mutableStateOf(false)
     private var conversation by mutableStateOf(listOf<String>())
+    private var savedMemories by mutableStateOf(listOf<LocalDataVault.Memory>())
 
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -107,6 +111,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshLocalData()
         ContextCompat.registerReceiver(
             this,
             voiceReceiver,
@@ -118,6 +123,10 @@ class MainActivity : ComponentActivity() {
                 var guardianActive by remember { mutableStateOf(false) }
                 var draft by remember { mutableStateOf("") }
                 var configOpen by remember { mutableStateOf(false) }
+                var memoryOpen by remember { mutableStateOf(false) }
+                var memoryDraft by remember { mutableStateOf("") }
+                var editingMemoryId by remember { mutableStateOf<String?>(null) }
+                var shareStudyContext by remember { mutableStateOf(LocalDataVault(this@MainActivity).isStudyContextSharingEnabled()) }
                 var endpointDraft by remember { mutableStateOf(AiBackendSettings(this@MainActivity).endpoint()) }
                 var tokenDraft by remember { mutableStateOf("") }
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF050A13)) {
@@ -170,7 +179,10 @@ class MainActivity : ComponentActivity() {
                                 }) { Text("SEND") }
                             }
                             Spacer(Modifier.height(8.dp))
-                            OutlinedButton(onClick = { endpointDraft = AiBackendSettings(this@MainActivity).endpoint(); tokenDraft = ""; configOpen = true }) { Text("CONFIGURE AI BACKEND") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { memoryOpen = true; memoryDraft = ""; editingMemoryId = null; refreshLocalData() }) { Text("MEMORY & HISTORY") }
+                                OutlinedButton(onClick = { endpointDraft = AiBackendSettings(this@MainActivity).endpoint(); tokenDraft = ""; configOpen = true }) { Text("CONFIGURE AI BACKEND") }
+                            }
                             Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = {
@@ -219,6 +231,70 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            if (memoryOpen) {
+                AlertDialog(
+                    onDismissRequest = { memoryOpen = false },
+                    title = { Text("JARVIS · PRIVATE MEMORY") },
+                    text = {
+                        Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Saved locally on this device with Android Keystore encryption. These notes are included as context in AI requests. Do not save passwords or sensitive details.")
+                            OutlinedTextField(
+                                value = memoryDraft,
+                                onValueChange = { memoryDraft = it.take(LocalDataVault.MAX_MEMORY_CHARS) },
+                                label = { Text(if (editingMemoryId == null) "Add a learner note" else "Edit learner note") },
+                                supportingText = { Text(memoryDraft.length.toString() + "/" + LocalDataVault.MAX_MEMORY_CHARS) }
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    val vault = LocalDataVault(this@MainActivity)
+                                    val ok = if (editingMemoryId == null) vault.addMemory(memoryDraft) != null
+                                             else vault.updateMemory(editingMemoryId!!, memoryDraft)
+                                    if (ok) { memoryDraft = ""; editingMemoryId = null; refreshLocalData() }
+                                    else voiceReply = "Memory was not saved. Check for an empty, duplicate or full memory list."
+                                }, enabled = memoryDraft.isNotBlank()) { Text(if (editingMemoryId == null) "ADD NOTE" else "SAVE EDIT") }
+                                TextButton(onClick = { memoryDraft = ""; editingMemoryId = null }) { Text("CANCEL EDIT") }
+                            }
+                            Text("SAVED NOTES · " + savedMemories.size + "/" + LocalDataVault.MAX_MEMORIES)
+                            savedMemories.forEach { item ->
+                                Column {
+                                    Text(item.text, style = MaterialTheme.typography.bodySmall)
+                                    Row {
+                                        TextButton(onClick = { editingMemoryId = item.id; memoryDraft = item.text }) { Text("EDIT") }
+                                        TextButton(onClick = { LocalDataVault(this@MainActivity).deleteMemory(item.id); refreshLocalData() }) { Text("DELETE") }
+                                    }
+                                }
+                            }
+                            Divider()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = shareStudyContext,
+                                    onCheckedChange = {
+                                        shareStudyContext = it
+                                        LocalDataVault(this@MainActivity).setStudyContextSharingEnabled(it)
+                                    }
+                                )
+                                Text("Allow recent Hold Fast study data in AI requests")
+                            }
+                            Text("Off by default. When enabled, a synced snapshot may be sent with your next AI question for up to 12 hours.")
+                            TextButton(onClick = {
+                                LocalDataVault(this@MainActivity).clearStudyContext()
+                                LocalDataVault(this@MainActivity).setStudyContextSharingEnabled(false)
+                                shareStudyContext = false
+                                holdFastStudySummary = "Saved Hold Fast context cleared."
+                            }) { Text("CLEAR SYNCED STUDY DATA") }
+                            Text("Conversation history: " + conversation.size + " displayed entries")
+                            TextButton(onClick = {
+                                lifecycleScope.launch {
+                                    AiRuntime.clearHistory(this@MainActivity)
+                                    conversation = emptyList()
+                                    voiceReply = "Conversation history cleared from this device."
+                                }
+                            }) { Text("DELETE CONVERSATION HISTORY") }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { memoryOpen = false }) { Text("DONE") } }
+                )
+            }
             if (configOpen) {
                 AlertDialog(
                     onDismissRequest = { configOpen = false },
@@ -248,6 +324,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
             }
+        }
+    }
+
+    private fun refreshLocalData() {
+        val vault = LocalDataVault(this)
+        savedMemories = vault.memories()
+        conversation = vault.loadConversation().map {
+            (if (it.role == com.nexora.jarvis.ai.AiRole.USER) "YOU: " else "JARVIS: ") + it.content
         }
     }
 
@@ -381,6 +465,7 @@ class MainActivity : ComponentActivity() {
             if (resultCode == RESULT_OK && !payload.isNullOrBlank()) {
                 try {
                     val root = JSONObject(payload)
+                    LocalDataVault(this@MainActivity).saveStudyContext(root)
                     val timetable = root.optJSONObject("timetable") ?: JSONObject()
                     val progress = root.optJSONObject("progress") ?: JSONObject()
                     val missions = root.optJSONArray("missions")
