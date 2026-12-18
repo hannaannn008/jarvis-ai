@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.PowerManager
 import java.time.LocalDate
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.nexora.jarvis.HoldFastInterventionActivity
 import com.nexora.jarvis.MainActivity
 import com.nexora.jarvis.brain.ActivityKind
@@ -156,10 +157,24 @@ class FocusGuardianService : Service() {
             missionLabel = "your active Hold Fast mission"
         )
         if (decision.level == InterventionLevel.NONE) return
+        if (!canPostInterventionNotifications()) {
+            updateGuardianNotification("Mentor nudge not delivered · enable JARVIS notifications and the Mentor Interventions channel")
+            return
+        }
         interventionState = interventionThrottle.record(now, day, interventionState)
         saveInterventionState(interventionState)
         updateGuardianNotification("Nudge sent · ${interventionState.interventionsToday}/6 today · 2-minute cooldown")
         showIntervention(decision.message, decision.level.name, decision.shouldRequestHoldFastAction)
+    }
+
+    private fun canPostInterventionNotifications(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = manager.getNotificationChannel(INTERVENTION_CHANNEL_ID) ?: return false
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
     }
 
     private fun showIntervention(message: String, level: String, offerHoldFast: Boolean) {
