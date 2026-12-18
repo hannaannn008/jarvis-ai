@@ -16,13 +16,17 @@ class HoldFastStatusReceiver : BroadcastReceiver() {
             now - checkedAt > MAX_ACCEPTED_AGE_MS
         ) return
 
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previousTimestamp = prefs.getLong(KEY_CHECKED_AT, 0L)
+        if (checkedAt < previousTimestamp) return
+
         val title = intent.getStringExtra("focus_title")?.take(160) ?: return
         val detail = intent.getStringExtra("focus_detail")?.take(240) ?: ""
         val kind = intent.getStringExtra("focus_kind")?.take(24) ?: return
         val active = intent.getBooleanExtra("focus_active", false)
         if (kind !in ALLOWED_KINDS) return
 
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        prefs.edit()
             .putBoolean(KEY_ACTIVE, active)
             .putLong(KEY_CHECKED_AT, checkedAt)
             .putString(KEY_TITLE, title)
