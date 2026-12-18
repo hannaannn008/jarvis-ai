@@ -65,6 +65,17 @@ class NexoraRecallStatusReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        fun promptSummary(context: Context): String? {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val date = prefs.getString(KEY_DATE, null) ?: return null
+            if (date != LocalDate.now().toString()) return null
+            val count = prefs.getInt(KEY_COUNT, 0)
+            val morning = prefs.getBoolean(KEY_MORNING, false)
+            val afternoon = prefs.getBoolean(KEY_AFTERNOON, false)
+            val night = prefs.getBoolean(KEY_NIGHT, false)
+            return "$date: completed=$count/3; morning=$morning; afternoon=$afternoon; night=$night"
+        }
+
         const val PREFS = "nexora_recall_status"
         const val KEY_DATE = "local_date"
         const val KEY_COUNT = "completed_count"
