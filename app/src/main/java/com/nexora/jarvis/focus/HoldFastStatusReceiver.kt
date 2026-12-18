@@ -36,6 +36,21 @@ class HoldFastStatusReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        data class Summary(val active: Boolean, val checkedAt: Long, val text: String)
+
+        fun currentSummary(context: Context): Summary? {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val checkedAt = prefs.getLong(KEY_CHECKED_AT, 0L)
+            val now = System.currentTimeMillis()
+            if (checkedAt <= 0L || now < checkedAt || now - checkedAt > MAX_ACCEPTED_AGE_MS) return null
+            val active = prefs.getBoolean(KEY_ACTIVE, false)
+            val title = prefs.getString(KEY_TITLE, null) ?: return null
+            val detail = prefs.getString(KEY_DETAIL, "") ?: ""
+            val kind = prefs.getString(KEY_KIND, "BREAK") ?: "BREAK"
+            val state = if (active) "FOCUS ACTIVE" else "NOT IN FOCUS"
+            return Summary(active, checkedAt, "$state · $title · $detail · $kind")
+        }
+
         const val ACTION = "com.nexora.jarvis.action.HOLDFAST_STATUS"
         const val PREFS = "jarvis_holdfast_status"
         const val KEY_ACTIVE = "focus_active"
