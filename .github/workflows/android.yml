@@ -60,8 +60,8 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           test -s app/build/outputs/apk/release/app-release-unsigned.apk
-          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
-          sha256sum app/build/outputs/apk/release/app-release-unsigned.apk > app/build/outputs/apk/release/app-release-unsigned.apk.sha256
+          (cd app/build/outputs/apk/debug && sha256sum app-debug.apk > app-debug.apk.sha256)
+          (cd app/build/outputs/apk/release && sha256sum app-release-unsigned.apk > app-release-unsigned.apk.sha256)
           test "$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" -gt 1000000
       - name: Upload verified build outputs
         uses: actions/upload-artifact@v4
