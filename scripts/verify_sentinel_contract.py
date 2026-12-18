@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Static release-contract checks for JARVIS cross-app broadcast security."""
 from pathlib import Path
-import re
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
