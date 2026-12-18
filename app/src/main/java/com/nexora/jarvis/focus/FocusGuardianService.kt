@@ -7,13 +7,11 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import com.nexora.jarvis.MainActivity
-import com.nexora.jarvis.R
 import com.nexora.jarvis.brain.ActivityKind
 import com.nexora.jarvis.brain.InterventionLevel
 import com.nexora.jarvis.brain.MentorBrain
@@ -35,6 +33,7 @@ class FocusGuardianService : Service() {
     private val poll = object : Runnable {
         override fun run() {
             if (!monitor.hasUsageAccess()) {
+                setGuardianEnabled(false)
                 updateGuardianNotification("Usage Access is off. Open JARVIS to reconnect.")
                 stopSelf()
                 return
@@ -67,18 +66,28 @@ class FocusGuardianService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            setGuardianEnabled(false)
             stopSelf()
             return START_NOT_STICKY
         }
         if (!monitor.hasUsageAccess()) {
+            setGuardianEnabled(false)
             updateGuardianNotification("Usage Access is required. Enable it in Android Settings.")
             stopSelf()
             return START_NOT_STICKY
         }
+        setGuardianEnabled(true)
         handler.removeCallbacks(poll)
         handler.post(poll)
         updateGuardianNotification("Monitoring app transitions locally · 5-second target")
         return START_STICKY
+    }
+
+    private fun setGuardianEnabled(enabled: Boolean) {
+        getSharedPreferences(BootReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(BootReceiver.KEY_ENABLED, enabled)
+            .apply()
     }
 
     private fun evaluateDistraction(kind: ActivityKind, now: Long) {
