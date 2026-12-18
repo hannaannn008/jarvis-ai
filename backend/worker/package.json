@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "deploy:dry-run": "wrangler deploy --dry-run"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
