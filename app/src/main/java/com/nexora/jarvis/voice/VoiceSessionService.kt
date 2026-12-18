@@ -21,6 +21,15 @@ import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.nexora.jarvis.MainActivity
+import com.nexora.jarvis.ai.AiRuntime
+import com.nexora.jarvis.ai.AiTurnResult
+import com.nexora.jarvis.ai.FailureCategory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -30,6 +39,8 @@ import java.util.Locale
  */
 class VoiceSessionService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var aiJob: Job? = null
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var active = false
@@ -147,8 +158,35 @@ class VoiceSessionService : Service() {
                 scheduleRestart()
             }
             else -> {
-                emit("COMMAND RECEIVED · AI CONNECTION NOT CONFIGURED", "THINKING", true, command)
-                speak("I heard: $command. My speech interface is active, but the secure AI reasoning connection is not configured yet.")
+                aiJob?.cancel()
+                emit("JARVIS THINKING…", "THINKING", true, command)
+                aiJob = serviceScope.launch {
+                    when (val result = AiRuntime.send(applicationContext, command)) {
+                        is AiTurnResult.Success -> {
+                            emit("JARVIS RESPONSE READY", "SPEAKING", true)
+                            speak(result.response.text)
+                        }
+                        AiTurnResult.ProviderNotConfigured -> {
+                            emit("AI SETUP REQUIRED", "ERROR", true)
+                            speak("The AI backend is not configured. Open JARVIS and use Configure AI Backend to connect it.")
+                        }
+                        is AiTurnResult.ProviderFailure -> {
+                            emit("AI REQUEST FAILED", "ERROR", true)
+                            val message = when (result.category) {
+                                FailureCategory.NETWORK -> "Network unavailable. Local JARVIS functions remain active."
+                                FailureCategory.AUTHENTICATION -> "Backend authentication failed. Check the saved access token in JARVIS."
+                                FailureCategory.RATE_LIMIT -> "The AI request limit has been reached. Please wait before trying again."
+                                FailureCategory.SERVER -> "The AI service is temporarily unavailable."
+                                FailureCategory.UNKNOWN -> "I could not complete that request."
+                            }
+                            speak(message)
+                        }
+                        else -> {
+                            emit("AI REQUEST COULD NOT BE PROCESSED", "ERROR", true)
+                            speak("I could not process that request.")
+                        }
+                    }
+                }
             }
         }
     }
@@ -204,6 +242,8 @@ class VoiceSessionService : Service() {
         awake = false
         speaking = false
         handler.removeCallbacksAndMessages(null)
+        aiJob?.cancel()
+        aiJob = null
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null
@@ -261,6 +301,8 @@ class VoiceSessionService : Service() {
     override fun onDestroy() {
         active = false
         handler.removeCallbacksAndMessages(null)
+        aiJob?.cancel()
+        serviceScope.cancel()
         recognizer?.cancel()
         recognizer?.destroy()
         recognizer = null
