@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private var holdFastActive by mutableStateOf(false)
     private var holdFastStudySummary by mutableStateOf("Study data not synced yet.")
     private var nexoraRecallSummary by mutableStateOf("Nexora not connected · waiting for today's recall status")
+    private var nexoraPerformanceSummary by mutableStateOf("No performance summary shared yet.")
     private var usageAccessGranted by mutableStateOf(false)
     private var voiceStatus by mutableStateOf("VOICE STANDBY")
     private var voiceReply by mutableStateOf("Tap TALK TO JARVIS, then say “Hey Jarvis”.")
@@ -107,6 +108,8 @@ class MainActivity : ComponentActivity() {
         usageAccessGranted = hasUsageAccess()
         nexoraRecallSummary = com.nexora.jarvis.focus.NexoraRecallStatusReceiver.promptSummary(this)
             ?: "No valid Nexora recall status received for today."
+        nexoraPerformanceSummary = com.nexora.jarvis.focus.NexoraPerformanceSummaryReceiver.promptSummary(this)
+            ?: "No performance summary shared yet. Share it from Nexora → Arena → Chapters."
         val liveHoldFast = com.nexora.jarvis.focus.HoldFastStatusReceiver.currentSummary(this)
         if (liveHoldFast != null) {
             holdFastActive = liveHoldFast.active
@@ -250,6 +253,9 @@ class MainActivity : ComponentActivity() {
                             Text("NEXORA RECALL LINK", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelLarge)
                             Text(nexoraRecallSummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(onClick = { openNexora() }) { Text("OPEN NEXORA · REFRESH STATUS") }
+                            Spacer(Modifier.height(6.dp))
+                            Text("NEXORA PERFORMANCE · USER-SHARED", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelLarge)
+                            Text(nexoraPerformanceSummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
                             Text(
                                 "Voice is user-started. The notification and Quick Settings tile provide controls outside JARVIS.",
                                 color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall
