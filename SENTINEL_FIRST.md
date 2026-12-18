@@ -4,7 +4,7 @@ JARVIS exists to protect study time and coordinate the study system. It is not a
 
 ## Primary operating loop
 1. Read Hold Fast's read-only timetable/mission snapshot and its signature-protected live focus/break heartbeat.
-2. Read Nexora's signature-protected daily recall-slot completion state.
+2. Read Nexora's signature-protected daily recall-slot completion state and, only after the user explicitly shares it, the aggregate real-PYQ performance summary.
 3. Observe only Android Usage Access signals that the user explicitly enables.
 4. During an active Hold Fast focus state, detect configured distraction apps only after 20 seconds of continuous foreground use; issue at most one nudge per continuous visit.
 5. Use conservative deterministic rules to decide whether to stay quiet, nudge, or offer a visible Hold Fast handoff.
@@ -12,7 +12,7 @@ JARVIS exists to protect study time and coordinate the study system. It is not a
 7. Record only minimal local intervention metadata.
 
 ## AI's role
-AI may generate concise, context-grounded briefings and motivation using verified Hold Fast/Nexora aggregates. It must not answer JEE doubts, solve questions, create PYQ keys, or fabricate scores. Do not send question text or answers to the model.
+AI may generate concise, context-grounded briefings and motivation using verified Hold Fast/Nexora aggregates. Performance motivation may use only the one-time user-approved Nexora summary of eligible full-length, uninterrupted real-PYQ mocks. It must not answer JEE doubts, solve questions, create PYQ keys, or fabricate scores. Do not send question text or answers to the model.
 
 ## Guardrails
 - Hold Fast owns enforcement and all focus restrictions.
@@ -20,6 +20,7 @@ AI may generate concise, context-grounded briefings and motivation using verifie
 - No arbitrary model-generated device commands.
 - No covert microphone, keylogging, screen scraping, or private-message reading.
 - YouTube and browsers remain UNKNOWN. Package-level usage cannot determine whether content is educational; do not infer content type or claim idle/touch detection.
+- Nexora performance sharing is manual and one-time. It excludes custom, unclassified, part, practice, retest and interrupted attempts, and sends no question text or answers. The user can clear the summary in JARVIS. Never infer an NTA percentile.
 - Android background operation is subject to visible permissions, notifications, battery optimisation and OS scheduling.
 - Both Hold Fast and Nexora broadcasts require the shared owner-controlled release signing certificate. If a heartbeat is missing or stale, JARVIS must stop focus interventions and display a disconnected/stale state.
 - Usage Access does not reveal taps or prove inactivity; do not claim that JARVIS detects whether the user is touching the device.
