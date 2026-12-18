@@ -9,6 +9,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.net.URI
 
 /** Stores the user's Worker token encrypted with a non-exportable Android Keystore key. */
 class AiBackendSettings(context: Context) {
@@ -33,8 +34,16 @@ class AiBackendSettings(context: Context) {
 
     fun save(endpoint: String, token: String) {
         val cleanEndpoint = endpoint.trim().trimEnd('/')
-        require(cleanEndpoint.startsWith("https://")) { "The backend URL must use HTTPS." }
-        require(token.isNotBlank() && token.length >= 24) { "Enter the access token generated for your Worker." }
+        val uri = runCatching { URI(cleanEndpoint) }.getOrNull()
+        require(uri != null && uri.scheme.equals("https", ignoreCase = true) &&
+            !uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null &&
+            uri.fragment == null && uri.port <= 65535) {
+            "Enter a valid HTTPS Worker base URL without credentials, query or fragment."
+        }
+        require(cleanEndpoint.length <= 512) { "The backend URL is too long." }
+        require(token.isNotBlank() && token.length >= 32 && token.length <= 512 && !token.any(Char::isWhitespace)) {
+            "Enter the 32–512 character access token generated for your Worker."
+        }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
