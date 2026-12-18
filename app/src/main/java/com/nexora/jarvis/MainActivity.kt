@@ -15,6 +15,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -233,7 +235,7 @@ class MainActivity : ComponentActivity() {
                     onDismissRequest = { memoryOpen = false },
                     title = { Text("JARVIS · PRIVATE MEMORY") },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Saved locally on this device with Android Keystore encryption. These notes are included as context in AI requests. Do not save passwords or sensitive details.")
                             OutlinedTextField(
                                 value = memoryDraft,
