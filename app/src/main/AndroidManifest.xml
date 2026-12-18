@@ -71,6 +71,16 @@
         </receiver>
 
         <receiver
+            android:name=".focus.HoldFastStatusReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="com.nexora.jarvis.permission.RECEIVE_NEXORA_STATUS">
+            <intent-filter>
+                <action android:name="com.nexora.jarvis.action.HOLDFAST_STATUS" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".focus.BootReceiver"
             android:enabled="true"
             android:exported="false">
