@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -19,6 +18,9 @@ import com.nexora.jarvis.ui.HologramMentor
 import com.nexora.jarvis.ui.JarvisTheme
 
 class MainActivity : ComponentActivity() {
+    private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
+    private var holdFastActive by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -41,15 +43,15 @@ class MainActivity : ComponentActivity() {
                         )
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(message, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                            Spacer(Modifier.height(14.dp))
+                            Spacer(Modifier.height(12.dp))
                             Button(
                                 onClick = {
-                                    val intent = Intent(this@MainActivity, FocusGuardianService::class.java)
+                                    val serviceIntent = Intent(this@MainActivity, FocusGuardianService::class.java)
                                     if (!active) {
-                                        ContextCompat.startForegroundService(this@MainActivity, intent)
-                                        message = "Local guardian started. Hold Fast bridge: not configured."
+                                        ContextCompat.startForegroundService(this@MainActivity, serviceIntent)
+                                        message = "Local guardian started. Hold Fast status is available below."
                                     } else {
-                                        stopService(intent)
+                                        stopService(serviceIntent)
                                         message = "Guardian paused by user."
                                     }
                                     active = !active
@@ -59,11 +61,69 @@ class MainActivity : ComponentActivity() {
                             ) {
                                 Text(if (active) "PAUSE GUARDIAN" else "ACTIVATE JARVIS")
                             }
+                            Spacer(Modifier.height(12.dp))
+                            Text("HOLD FAST LINK", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelLarge)
+                            Text(holdFastSummary, color = Color.White, style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { syncHoldFast() }) { Text("SYNC STATUS") }
+                                OutlinedButton(onClick = { requestHoldFastIntervention() }) { Text("TEST MENTOR NUDGE") }
+                            }
                             Text("Owner-controlled • Android-permitted operation", color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun syncHoldFast() {
+        val intent = Intent(ACTION_HOLDFAST_STATUS).setClassName(HOLDFAST_PACKAGE, HOLDFAST_BRIDGE)
+        try {
+            startActivityForResult(intent, REQUEST_STATUS)
+        } catch (_: Exception) {
+            holdFastActive = false
+            holdFastSummary = "Hold Fast not installed or bridge needs updating."
+        }
+    }
+
+    private fun requestHoldFastIntervention() {
+        val intent = Intent(ACTION_MENTOR_INTERVENTION).setClassName(HOLDFAST_PACKAGE, HOLDFAST_BRIDGE)
+            .putExtra(EXTRA_MESSAGE, "Distraction detected. Your JEE mission is still waiting. Close the detour and return to the next question.")
+        try {
+            startActivityForResult(intent, REQUEST_INTERVENTION)
+        } catch (_: Exception) {
+            holdFastSummary = "Hold Fast bridge unavailable. JARVIS can still operate locally."
+        }
+    }
+
+    @Deprecated("Legacy activity result is used for the cross-app companion handshake.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_STATUS) {
+            if (resultCode == RESULT_OK && data?.getBooleanExtra(EXTRA_CONNECTED, false) == true) {
+                holdFastActive = data.getBooleanExtra(EXTRA_ACTIVE, false)
+                val title = data.getStringExtra(EXTRA_TITLE) ?: "Unknown"
+                val detail = data.getStringExtra(EXTRA_DETAIL).orEmpty()
+                holdFastSummary = if (holdFastActive) "FOCUS ACTIVE · $title · $detail" else "BREAK · $title · $detail"
+            } else {
+                holdFastSummary = "Hold Fast did not return a status snapshot."
+            }
+        } else if (requestCode == REQUEST_INTERVENTION && resultCode == RESULT_OK) {
+            holdFastSummary = "Mentor intervention delivered to Hold Fast."
+        }
+    }
+
+    companion object {
+        private const val HOLDFAST_PACKAGE = "com.lockin.app"
+        private const val HOLDFAST_BRIDGE = "com.lockin.app.JarvisBridgeActivity"
+        private const val ACTION_HOLDFAST_STATUS = "com.nexora.jarvis.action.HOLDFAST_STATUS"
+        private const val ACTION_MENTOR_INTERVENTION = "com.nexora.jarvis.action.MENTOR_INTERVENTION"
+        private const val EXTRA_MESSAGE = "mentor_message"
+        private const val EXTRA_CONNECTED = "holdfast_connected"
+        private const val EXTRA_ACTIVE = "focus_active"
+        private const val EXTRA_TITLE = "focus_title"
+        private const val EXTRA_DETAIL = "focus_detail"
+        private const val REQUEST_STATUS = 7101
+        private const val REQUEST_INTERVENTION = 7102
     }
 }
