@@ -49,8 +49,8 @@ data class NexoraPerformanceSummary(
         ): NexoraPerformanceSummary? {
             if (schemaVersion != 1 || source != SOURCE || count !in 1..1000) return null
             if (!latestScore.isFinite() || !latestMax.isFinite() || latestMax <= 0.0 ||
-                latestMax > 1000.0 || latestScore !in -500.0..latestMax ||
-                !average.isFinite() || average !in 0.0..100.0 ||
+                latestMax > 1000.0 || latestScore !in -500.0..(latestMax + 100.0) ||
+                !average.isFinite() || average !in -100.0..120.0 ||
                 latestAt <= 0L || latestAt > now + 60_000L
             ) return null
 
@@ -62,9 +62,12 @@ data class NexoraPerformanceSummary(
                 val item = subjects.optJSONObject(i) ?: return null
                 val name = item.optString("subject")
                 if (name !in setOf("Physics", "Chemistry", "Mathematics") || !seen.add(name)) return null
-                val marks = nullablePercent(item, "marksPercent") ?: Double.NaN
-                val accuracy = nullablePercent(item, "accuracyPercent") ?: Double.NaN
-                subjectLines += "$name: marks=${if (marks.isNaN()) "insufficient" else format(marks)}%, accuracy=${if (accuracy.isNaN()) "insufficient" else format(accuracy)}%"
+                val marks = if (item.isNull("marksPercent")) null else item.optDouble("marksPercent", Double.NaN)
+                val accuracy = if (item.isNull("accuracyPercent")) null else item.optDouble("accuracyPercent", Double.NaN)
+                if ((marks != null && (!marks.isFinite() || marks !in -100.0..120.0)) ||
+                    (accuracy != null && (!accuracy.isFinite() || accuracy !in 0.0..100.0))
+                ) return null
+                subjectLines += "$name: marks=${marks?.let(::format) ?: "insufficient"}%, accuracy=${accuracy?.let(::format) ?: "insufficient"}%"
             }
             if (seen.size != 3) return null
 
@@ -80,7 +83,8 @@ data class NexoraPerformanceSummary(
                 if (subject !in setOf("Physics", "Chemistry", "Mathematics") ||
                     chapter.isBlank() || chapter.length > 120 || questions !in 1..1000 || priority !in 1..4
                 ) return null
-                val accuracy = nullablePercent(item, "accuracyPercent")
+                val accuracy = if (item.isNull("accuracyPercent")) null else item.optDouble("accuracyPercent", Double.NaN)
+                if (accuracy != null && (!accuracy.isFinite() || accuracy !in 0.0..100.0)) return null
                 weakLines += "$subject / $chapter: accuracy=${accuracy?.let(::format) ?: "insufficient"}%, n=$questions, priority=$priority"
             }
 
@@ -89,12 +93,6 @@ data class NexoraPerformanceSummary(
                 subjectLines.joinToString("; "),
                 if (weakLines.isEmpty()) "No chapter has sufficient evidence for ranking." else weakLines.joinToString("; ")
             )
-        }
-
-        private fun nullablePercent(item: JSONObject, key: String): Double? {
-            if (item.isNull(key)) return null
-            val value = item.optDouble(key, Double.NaN)
-            return value.takeIf { it.isFinite() && it in 0.0..100.0 }
         }
 
         private fun format(value: Double): String = (kotlin.math.round(value * 10.0) / 10.0).toString()
