@@ -42,7 +42,8 @@ object AiRuntime {
             history += AiMessage(AiRole.USER, userText.trim())
             history += AiMessage(AiRole.ASSISTANT, result.response.text)
             while (history.size > AiConversationEngine.DEFAULT_MAX_HISTORY_MESSAGES) {
-                history.removeAt(0)
+                val oldestNonSystem = if (history.firstOrNull()?.role == AiRole.SYSTEM) 1 else 0
+                history.removeAt(oldestNonSystem)
             }
         }
         result
