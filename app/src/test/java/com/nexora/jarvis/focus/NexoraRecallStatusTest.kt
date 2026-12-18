@@ -26,6 +26,21 @@ class NexoraRecallStatusTest {
         assertNull(NexoraRecallStatus.parse(1, "2026-12-19", 0, false, false, false, today))
     }
 
+    @Test fun mergesSameDayUpdatesWithoutLosingCompletedSlots() {
+        val old = NexoraRecallStatus.parse(1, "2026-12-18", 1, true, false, false, today)!!
+        val newer = NexoraRecallStatus.parse(1, "2026-12-18", 1, false, true, false, today)!!
+        val merged = NexoraRecallStatus.merge(old, newer)
+        assertEquals(2, merged.completedCount)
+        assertTrue(merged.morning)
+        assertTrue(merged.afternoon)
+    }
+
+    @Test fun olderDeliveryCannotReplaceNewerDay() {
+        val todayStatus = NexoraRecallStatus.parse(1, "2026-12-18", 1, true, false, false, today)!!
+        val yesterdayStatus = NexoraRecallStatus.parse(1, "2026-12-17", 3, true, true, true, today)!!
+        assertEquals(todayStatus, NexoraRecallStatus.merge(todayStatus, yesterdayStatus))
+    }
+
     @Test fun acceptsYesterdayForLateDeliveryButRejectsOlderData() {
         assertNotNull(NexoraRecallStatus.parse(1, "2026-12-17", 1, false, true, false, today))
         assertNull(NexoraRecallStatus.parse(1, "2026-12-16", 1, false, true, false, today))
