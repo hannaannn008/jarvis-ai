@@ -23,6 +23,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import com.nexora.jarvis.ai.AiBackendSettings
+import com.nexora.jarvis.ai.AiRuntime
+import com.nexora.jarvis.ai.AiTurnResult
+import com.nexora.jarvis.ai.FailureCategory
 import com.nexora.jarvis.focus.FocusGuardianService
 import com.nexora.jarvis.ui.HologramMentor
 import com.nexora.jarvis.ui.JarvisTheme
@@ -37,6 +43,7 @@ class MainActivity : ComponentActivity() {
     private var lastHeard by mutableStateOf("")
     private var avatarState by mutableStateOf("STANDBY")
     private var voiceSessionActive by mutableStateOf(false)
+    private var conversation by mutableStateOf(listOf<String>())
 
     private val voiceReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -44,11 +51,16 @@ class MainActivity : ComponentActivity() {
             voiceStatus = intent.getStringExtra(VoiceSessionService.EXTRA_STATUS) ?: voiceStatus
             avatarState = intent.getStringExtra(VoiceSessionService.EXTRA_AVATAR) ?: avatarState
             voiceSessionActive = intent.getBooleanExtra(VoiceSessionService.EXTRA_ACTIVE, false)
+            val reply = intent.getStringExtra(VoiceSessionService.EXTRA_REPLY).orEmpty()
+            if (reply.isNotBlank()) {
+                voiceReply = reply
+                conversation = conversation + "JARVIS: $reply"
+            }
             val heard = intent.getStringExtra(VoiceSessionService.EXTRA_RECOGNISED).orEmpty()
             if (heard.isNotBlank()) {
                 lastHeard = heard
-                if (voiceStatus.startsWith("COMMAND RECEIVED")) {
-                    voiceReply = "Voice command received: $heard. Secure AI reasoning is not connected yet."
+                if (voiceStatus.startsWith("JARVIS THINKING")) {
+                    conversation = conversation + "YOU: $heard"
                 }
             }
         }
@@ -103,6 +115,9 @@ class MainActivity : ComponentActivity() {
             JarvisTheme {
                 var guardianActive by remember { mutableStateOf(false) }
                 var draft by remember { mutableStateOf("") }
+                var configOpen by remember { mutableStateOf(false) }
+                var endpointDraft by remember { mutableStateOf(AiBackendSettings(this@MainActivity).endpoint()) }
+                var tokenDraft by remember { mutableStateOf("") }
                 Surface(Modifier.fillMaxSize(), color = Color(0xFF050A13)) {
                     Column(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp),
@@ -118,6 +133,9 @@ class MainActivity : ComponentActivity() {
                             state = avatarState
                         )
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (conversation.isNotEmpty()) {
+                                Text(conversation.takeLast(6).joinToString("\n"), color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall, maxLines = 6)
+                            }
                             Text(voiceStatus, color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelMedium)
                             Text(voiceReply, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                             if (lastHeard.isNotBlank()) {
@@ -149,6 +167,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }) { Text("SEND") }
                             }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(onClick = { endpointDraft = AiBackendSettings(this@MainActivity).endpoint(); tokenDraft = ""; configOpen = true }) { Text("CONFIGURE AI BACKEND") }
                             Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = {
@@ -195,6 +215,34 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            if (configOpen) {
+                AlertDialog(
+                    onDismissRequest = { configOpen = false },
+                    title = { Text("Secure AI backend") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value = endpointDraft, onValueChange = { endpointDraft = it }, label = { Text("Worker HTTPS URL") }, singleLine = true)
+                            OutlinedTextField(value = tokenDraft, onValueChange = { tokenDraft = it }, label = { Text("Worker access token") }, singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+                            Text("The token is encrypted with Android Keystore on this device. Never share it.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            try {
+                                AiBackendSettings(this@MainActivity).save(endpointDraft, tokenDraft)
+                                tokenDraft = ""
+                                configOpen = false
+                                voiceStatus = "AI BACKEND CONFIGURED"
+                                voiceReply = "Backend settings saved securely on this device."
+                            } catch (error: Exception) {
+                                voiceStatus = "AI CONFIGURATION ERROR"
+                                voiceReply = error.message ?: "Check the HTTPS URL and access token."
+                            }
+                        }) { Text("SAVE") }
+                    },
+                    dismissButton = { TextButton(onClick = { configOpen = false }) { Text("CANCEL") } }
+                )
+            }
             }
         }
     }
@@ -237,8 +285,50 @@ class MainActivity : ComponentActivity() {
 
     private fun handleTextCommand(command: String) {
         val clean = command.trim()
-        voiceReply = "Text received: “$clean”. The secure AI reasoning connection is not configured yet."
-        avatarState = "STANDBY"
+        if (clean.isEmpty()) return
+        conversation = conversation + "YOU: $clean"
+        voiceStatus = "JARVIS THINKING…"
+        voiceReply = "Processing your message."
+        avatarState = "THINKING"
+        lifecycleScope.launch {
+            when (val result = AiRuntime.send(applicationContext, clean)) {
+                is AiTurnResult.Success -> {
+                    conversation = conversation + "JARVIS: ${result.response.text}"
+                    voiceReply = result.response.text
+                    voiceStatus = "RESPONSE READY"
+                    avatarState = "STANDBY"
+                    if (voiceSessionActive) {
+                        startService(
+                            Intent(this@MainActivity, VoiceSessionService::class.java)
+                                .setAction(VoiceSessionService.ACTION_SPEAK)
+                                .putExtra(VoiceSessionService.EXTRA_SPEAK_TEXT, result.response.text)
+                        )
+                    }
+                }
+                AiTurnResult.ProviderNotConfigured -> {
+                    voiceReply = "AI backend is not configured. Open CONFIGURE AI BACKEND and enter your Worker URL and access token."
+                    voiceStatus = "AI SETUP REQUIRED"
+                    avatarState = "ERROR"
+                }
+                is AiTurnResult.ProviderFailure -> {
+                    voiceReply = when (result.category) {
+                        FailureCategory.NETWORK -> "Network unavailable. Your local JARVIS controls remain available. Try again when connected."
+                        FailureCategory.AUTHENTICATION -> "Backend authentication failed. Check the saved Worker access token."
+                        FailureCategory.RATE_LIMIT -> "The backend rate limit has been reached. Wait before retrying."
+                        FailureCategory.SERVER -> "The AI service is temporarily unavailable. Try again later."
+                        FailureCategory.UNKNOWN -> "JARVIS could not complete that request."
+                    }
+                    conversation = conversation + "JARVIS: $voiceReply"
+                    voiceStatus = "AI REQUEST FAILED"
+                    avatarState = "ERROR"
+                }
+                else -> {
+                    voiceReply = "The message could not be processed."
+                    voiceStatus = "AI REQUEST FAILED"
+                    avatarState = "ERROR"
+                }
+            }
+        }
     }
 
     private fun syncHoldFast() {
