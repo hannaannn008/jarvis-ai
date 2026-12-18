@@ -70,8 +70,7 @@ class LocalDataVault(context: Context) {
         if (all.any { it.text.equals(clean, ignoreCase = true) }) return null
         val item = Memory(UUID.randomUUID().toString(), clean, System.currentTimeMillis())
         all.add(item)
-        writeMemories(all)
-        return item
+        return if (writeMemories(all)) item else null
     }
 
     @Synchronized
@@ -83,16 +82,14 @@ class LocalDataVault(context: Context) {
         if (index < 0) return false
         if (all.any { it.id != id && it.text.equals(clean, ignoreCase = true) }) return false
         all[index] = all[index].copy(text = clean, updatedAt = System.currentTimeMillis())
-        writeMemories(all)
-        return true
+        return writeMemories(all)
     }
 
     @Synchronized
     fun deleteMemory(id: String): Boolean {
         val all = memories().toMutableList()
         val removed = all.removeAll { it.id == id }
-        if (removed) writeMemories(all)
-        return removed
+        return removed && writeMemories(all)
     }
 
     @Synchronized
@@ -100,12 +97,12 @@ class LocalDataVault(context: Context) {
         writeState(readState().put(KEY_CONVERSATION, JSONArray()))
     }
 
-    private fun writeMemories(memories: List<Memory>) {
+    private fun writeMemories(memories: List<Memory>): Boolean {
         val array = JSONArray()
         memories.take(MAX_MEMORIES).forEach {
             array.put(JSONObject().put("id", it.id).put("text", it.text).put("updated_at", it.updatedAt))
         }
-        writeState(readState().put(KEY_MEMORIES, array))
+        return writeState(readState().put(KEY_MEMORIES, array))
     }
 
     private fun readState(): JSONObject {
@@ -121,14 +118,14 @@ class LocalDataVault(context: Context) {
         }.getOrElse { JSONObject() }
     }
 
-    private fun writeState(state: JSONObject) {
-        runCatching {
+    private fun writeState(state: JSONObject): Boolean {
+        return runCatching {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, getKey())
             val encrypted = cipher.doFinal(state.toString().toByteArray(Charsets.UTF_8))
             val packed = cipher.iv + encrypted
-            check(prefs.edit().putString(STATE, Base64.encodeToString(packed, Base64.NO_WRAP)).commit())
-        }
+            prefs.edit().putString(STATE, Base64.encodeToString(packed, Base64.NO_WRAP)).commit()
+        }.getOrDefault(false)
     }
 
     private fun getKey(): SecretKey {
