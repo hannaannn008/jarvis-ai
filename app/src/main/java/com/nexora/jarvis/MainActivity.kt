@@ -577,7 +577,18 @@ class MainActivity : ComponentActivity() {
                 val title = data.getStringExtra(EXTRA_TITLE) ?: "Unknown"
                 val detail = data.getStringExtra(EXTRA_DETAIL).orEmpty()
                 holdFastSummary = if (holdFastActive) "FOCUS ACTIVE · $title · $detail" else "BREAK · $title · $detail"
-            } else holdFastSummary = "Hold Fast did not return a status snapshot."
+                getSharedPreferences("jarvis_holdfast_status", Context.MODE_PRIVATE).edit()
+                    .putBoolean("focus_active", holdFastActive)
+                    .putLong("checked_at_ms", System.currentTimeMillis())
+                    .apply()
+            } else {
+                holdFastActive = false
+                getSharedPreferences("jarvis_holdfast_status", Context.MODE_PRIVATE).edit()
+                    .putBoolean("focus_active", false)
+                    .putLong("checked_at_ms", 0L)
+                    .apply()
+                holdFastSummary = "Hold Fast did not return a status snapshot."
+            }
         } else if (requestCode == REQUEST_STUDY_CONTEXT) {
             val payload = data?.getStringExtra(EXTRA_STUDY_CONTEXT_JSON)
             if (resultCode == RESULT_OK && !payload.isNullOrBlank()) {
