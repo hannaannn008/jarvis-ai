@@ -96,41 +96,47 @@ class FocusGuardianService : Service() {
         val decision = brain.evaluate(
             activity = kind,
             confidence = .92f,
-            repeatedDistractions = distractionCount,
+            repeatedDistractions = (distractionCount - 1).coerceAtLeast(0),
             missionLabel = "your JEE study mission"
         )
         if (decision.level == InterventionLevel.NONE) return
         if (now - lastInterventionAt < INTERVENTION_COOLDOWN_MS) return
         lastInterventionAt = now
-        showIntervention(decision.message, decision.level.name)
+        showIntervention(decision.message, decision.level.name, decision.shouldRequestHoldFastAction)
     }
 
-    private fun showIntervention(message: String, level: String) {
+    private fun showIntervention(message: String, level: String, offerHoldFast: Boolean) {
         val openApp = PendingIntent.getActivity(
             this,
             4109,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val handoff = PendingIntent.getActivity(
-            this,
-            4110,
-            Intent(this, HoldFastInterventionActivity::class.java)
-                .putExtra(HoldFastInterventionActivity.EXTRA_MESSAGE, message),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, INTERVENTION_CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, INTERVENTION_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentTitle("JARVIS · $level")
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setContentIntent(openApp)
-            .addAction(android.R.drawable.ic_media_play, "HAND OFF TO HOLD FAST", handoff)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(INTERVENTION_NOTIFICATION_ID, notification)
+
+        if (offerHoldFast) {
+            val handoff = PendingIntent.getActivity(
+                this,
+                4110,
+                Intent(this, HoldFastInterventionActivity::class.java)
+                    .putExtra(HoldFastInterventionActivity.EXTRA_MESSAGE, message),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(android.R.drawable.ic_media_play, "HAND OFF TO HOLD FAST", handoff)
+        }
+
+        getSystemService(NotificationManager::class.java).notify(
+            INTERVENTION_NOTIFICATION_ID,
+            builder.build()
+        )
     }
 
     private fun createChannels() {
