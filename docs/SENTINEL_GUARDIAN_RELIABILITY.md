@@ -29,3 +29,7 @@ If Usage Access is revoked between the permission check and the event query, Gua
 ## Verification boundary
 
 Automated tests cover the deterministic continuous-visit gate and intervention throttle. They do not prove Android service survival, notification delivery, reboot restoration, permission revocation handling, or UsageEvents ordering on a physical device. Those behaviours require installation and testing on the target tablet and supported Android versions.
+
+## 5. Notification delivery guard
+
+Before consuming the persisted intervention quota, Guardian checks whether app notifications are enabled and, on Android 8.0+, whether the Mentor Interventions channel is blocked. If delivery is disabled, it does not count the nudge as sent and updates the ongoing Guardian diagnostic with the required user action. Android notification permission and channel settings remain user-controlled.
