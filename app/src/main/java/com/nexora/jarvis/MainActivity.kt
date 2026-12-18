@@ -51,6 +51,11 @@ class MainActivity : ComponentActivity() {
             voiceStatus = intent.getStringExtra(VoiceSessionService.EXTRA_STATUS) ?: voiceStatus
             avatarState = intent.getStringExtra(VoiceSessionService.EXTRA_AVATAR) ?: avatarState
             voiceSessionActive = intent.getBooleanExtra(VoiceSessionService.EXTRA_ACTIVE, false)
+            val reply = intent.getStringExtra(VoiceSessionService.EXTRA_REPLY).orEmpty()
+            if (reply.isNotBlank()) {
+                voiceReply = reply
+                conversation = conversation + "JARVIS: $reply"
+            }
             val heard = intent.getStringExtra(VoiceSessionService.EXTRA_RECOGNISED).orEmpty()
             if (heard.isNotBlank()) {
                 lastHeard = heard
