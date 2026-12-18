@@ -25,9 +25,12 @@ class AiConversationEngine(
         val activeProvider = provider ?: return AiTurnResult.ProviderNotConfigured
 
         // Bound context growth and avoid allowing an old transcript to grow forever.
-        val boundedHistory = history
-            .filter { it.content.isNotBlank() }
-            .takeLast(maxHistoryMessages.coerceAtLeast(0))
+        val cleanHistory = history.filter { it.content.isNotBlank() }
+        val systemMessage = cleanHistory.firstOrNull { it.role == AiRole.SYSTEM }
+        val recentHistory = cleanHistory
+            .filterNot { it.role == AiRole.SYSTEM }
+            .takeLast((maxHistoryMessages - if (systemMessage == null) 0 else 1).coerceAtLeast(0))
+        val boundedHistory = listOfNotNull(systemMessage) + recentHistory
 
         return try {
             val response = activeProvider.generate(
