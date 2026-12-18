@@ -256,6 +256,10 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(6.dp))
                             Text("NEXORA PERFORMANCE · USER-SHARED", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelLarge)
                             Text(nexoraPerformanceSummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = {
+                                com.nexora.jarvis.focus.NexoraPerformanceSummaryReceiver.clear(this@MainActivity)
+                                nexoraPerformanceSummary = "No performance summary shared yet."
+                            }) { Text("CLEAR SHARED PERFORMANCE DATA") }
                             Text(
                                 "Voice is user-started. The notification and Quick Settings tile provide controls outside JARVIS.",
                                 color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall
