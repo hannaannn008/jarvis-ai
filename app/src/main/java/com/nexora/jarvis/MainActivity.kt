@@ -59,6 +59,9 @@ class MainActivity : ComponentActivity() {
             val heard = intent.getStringExtra(VoiceSessionService.EXTRA_RECOGNISED).orEmpty()
             if (heard.isNotBlank()) {
                 lastHeard = heard
+                if (voiceStatus.startsWith("JARVIS THINKING")) {
+                    conversation = conversation + "YOU: $heard"
+                }
             }
         }
     }
