@@ -1,0 +1,46 @@
+name: Inspect Hold Fast source archives
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect public Hold Fast archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/holdfast
+          for archive in holdfast-fixed.zip holdfast-v2_0.zip sentinels-2-2-1.zip; do
+            curl -fsSL "https://raw.githubusercontent.com/hannaannn008/holdfast-build/main/${archive}" -o "/tmp/holdfast/${archive}"
+          done
+          python3 - <<'PY'
+          import zipfile, re, os
+          base = "/tmp/holdfast"
+          for archive in ["holdfast-fixed.zip", "holdfast-v2_0.zip", "sentinels-2-2-1.zip"]:
+              path = os.path.join(base, archive)
+              print("\\n===== ARCHIVE:", archive, "bytes:", os.path.getsize(path), "=====")
+              with zipfile.ZipFile(path) as z:
+                  names = z.namelist()
+                  print("Entries:", len(names))
+                  for name in names[:180]:
+                      print(name)
+                  candidates = [n for n in names if n.endswith(("AndroidManifest.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts"))]
+                  candidates += [n for n in names if n.endswith((".kt", ".java")) and re.search(r"(MainActivity|Focus|Lock|Accessibility|Usage|DeviceAdmin|Service|Receiver|Bridge|Policy|Block)", n, re.I)]
+                  seen = set()
+                  for name in candidates:
+                      if name in seen: continue
+                      seen.add(name)
+                      info = z.getinfo(name)
+                      if info.file_size > 30000: continue
+                      try:
+                          data = z.read(name).decode("utf-8", "replace")
+                      except Exception:
+                          continue
+                      print("\\n--- FILE:", name, "bytes:", info.file_size, "---")
+                      print(data[:9000])
+          PY
