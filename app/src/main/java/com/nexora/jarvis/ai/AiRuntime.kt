@@ -18,6 +18,7 @@ object AiRuntime {
         val system = buildSystemPrompt(
             vault.memories(),
             vault.studyContextForPrompt(),
+            com.nexora.jarvis.focus.HoldFastStatusReceiver.currentSummary(context)?.text,
             com.nexora.jarvis.focus.NexoraRecallStatusReceiver.promptSummary(context)
         )
         val history = vault.loadConversation()
@@ -43,12 +44,14 @@ object AiRuntime {
     private fun buildSystemPrompt(
         memories: List<LocalDataVault.Memory>,
         studyContext: String?,
+        holdFastLiveStatus: String?,
         nexoraRecallStatus: String?
     ): AiMessage {
         val approvedPreferences = memories.take(LocalDataVault.MAX_MEMORIES).map { it.text }
         val instructions = SentinelPrompt.instructions(
             userPreferences = approvedPreferences,
             holdFastSnapshot = studyContext,
+            holdFastLiveStatus = holdFastLiveStatus,
             nexoraRecallStatus = nexoraRecallStatus
         )
         return AiMessage(AiRole.SYSTEM, instructions)
