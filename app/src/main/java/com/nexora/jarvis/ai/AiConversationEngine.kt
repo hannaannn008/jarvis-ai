@@ -30,7 +30,14 @@ class AiConversationEngine(
         val recentHistory = cleanHistory
             .filterNot { it.role == AiRole.SYSTEM }
             .takeLast((maxHistoryMessages - if (systemMessage == null) 0 else 1).coerceAtLeast(0))
-        val boundedHistory = listOfNotNull(systemMessage) + recentHistory
+        var historyCharacters = systemMessage?.content?.length ?: 0
+        val boundedRecent = ArrayDeque<AiMessage>()
+        for (message in recentHistory.asReversed()) {
+            if (historyCharacters + message.content.length > MAX_HISTORY_CHARACTERS) break
+            boundedRecent.addFirst(message)
+            historyCharacters += message.content.length
+        }
+        val boundedHistory = listOfNotNull(systemMessage) + boundedRecent.toList()
 
         return try {
             val response = activeProvider.generate(
@@ -64,6 +71,7 @@ class AiConversationEngine(
 
     companion object {
         const val DEFAULT_MAX_HISTORY_MESSAGES = 20
-        const val DEFAULT_MAX_USER_MESSAGE_CHARACTERS = 12_000
+        const val DEFAULT_MAX_USER_MESSAGE_CHARACTERS = 8_000
+        const val MAX_HISTORY_CHARACTERS = 24_000
     }
 }
