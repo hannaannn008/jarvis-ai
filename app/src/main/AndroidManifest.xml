@@ -71,6 +71,16 @@
         </receiver>
 
         <receiver
+            android:name=".focus.NexoraPerformanceSummaryReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="com.nexora.jarvis.permission.RECEIVE_NEXORA_STATUS">
+            <intent-filter>
+                <action android:name="com.jeememory.recall.action.PERFORMANCE_SUMMARY" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".focus.HoldFastStatusReceiver"
             android:enabled="true"
             android:exported="true"
