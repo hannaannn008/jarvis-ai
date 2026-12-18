@@ -33,7 +33,7 @@ class MentorBrain {
             ActivityKind.SOCIAL, ActivityKind.ENTERTAINMENT -> when {
                 repeatedDistractions >= 3 -> MentorDecision(
                     InterventionLevel.STRICT,
-                    "Three detours already. The JEE question is still waiting. Close the feed and solve one problem now.",
+                    "Three detours already. ${missionLabel} is still waiting. Close the feed and solve one problem now.",
                     true
                 )
                 repeatedDistractions >= 1 -> MentorDecision(
