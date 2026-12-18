@@ -2,9 +2,9 @@ name: Android CI
 
 on:
   push:
-    branches: [ main, feature/ai-provider-foundation, feature/phase-2-holdfast-context, feature/phase-2-persistent-memory-jee-tutor, feature/phase-3-approved-study-reminders ]
+    branches: [ main, feature/ai-provider-foundation, feature/phase-2-holdfast-context, feature/phase-2-persistent-memory-jee-tutor, feature/phase-3-approved-study-reminders, feature/phase-4-intelligent-planning-actions ]
   pull_request:
-    branches: [ main, feature/phase-2-holdfast-context ]
+    branches: [ main, feature/phase-2-holdfast-context, feature/phase-4-intelligent-planning-actions ]
 
 permissions:
   contents: read
