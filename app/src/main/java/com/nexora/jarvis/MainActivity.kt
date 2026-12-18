@@ -399,7 +399,7 @@ class MainActivity : ComponentActivity() {
                         append("$missionCount open missions · ")
                         append("$focusSessions completed focus sessions · ")
                         append("$focusMinutes focus minutes today")
-                        if (missionTitles.isNotEmpty()) append("\\nNext missions: " + missionTitles.joinToString(" • "))
+                        if (missionTitles.isNotEmpty()) append("\nNext missions: " + missionTitles.joinToString(" • "))
                     }
                 } catch (_: Exception) {
                     holdFastStudySummary = "Hold Fast returned an unreadable study snapshot."
