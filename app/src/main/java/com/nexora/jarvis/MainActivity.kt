@@ -288,6 +288,7 @@ class MainActivity : ComponentActivity() {
                                             StudyReminderWorker.schedule(this@MainActivity, action.title, action.delayMinutes) != null
                                     }
                                 }
+                                LocalDataVault(this@MainActivity).appendActionAudit(plan.title, result.status.name, result.completedSteps)
                                 voiceReply = result.message + " Completed: ${result.completedSteps}/${plan.steps.size}."
                                 planOpen = false
                             }
@@ -380,6 +381,9 @@ class MainActivity : ComponentActivity() {
                                 shareStudyContext = false
                                 holdFastStudySummary = "Saved Hold Fast context cleared."
                             }) { Text("CLEAR SYNCED STUDY DATA") }
+                            Text("RECENT ACTION HISTORY")
+                            LocalDataVault(this@MainActivity).recentActionAudit().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            if (LocalDataVault(this@MainActivity).recentActionAudit().isEmpty()) Text("No approved plan executions recorded.")
                             Text("Conversation history: " + conversation.size + " displayed entries")
                             TextButton(onClick = {
                                 lifecycleScope.launch {
