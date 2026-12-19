@@ -38,6 +38,11 @@ import com.nexora.jarvis.study.StudyReminderWorker
 import com.nexora.jarvis.ui.HologramMentor
 import com.nexora.jarvis.ui.JarvisTheme
 import com.nexora.jarvis.voice.VoiceSessionService
+import com.nexora.jarvis.study.StudyPlanEngine
+import com.nexora.jarvis.study.JarvisAction
+import com.nexora.jarvis.study.StudyReminderWorker
+import com.nexora.jarvis.study.LocalStudyAdvisor
+import com.nexora.jarvis.study.StudyTask
 
 class MainActivity : ComponentActivity() {
     private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
@@ -129,6 +134,9 @@ class MainActivity : ComponentActivity() {
                 var editingMemoryId by remember { mutableStateOf<String?>(null) }
                 var shareStudyContext by remember { mutableStateOf(LocalDataVault(this@MainActivity).isStudyContextSharingEnabled()) }
                 var reminderOpen by remember { mutableStateOf(false) }
+                var planOpen by remember { mutableStateOf(false) }
+                var planTitle by remember { mutableStateOf("JEE revision sequence") }
+                var planLines by remember { mutableStateOf("15|Revise the next topic\\n60|Solve related PYQs") }
                 var reminderTitle by remember { mutableStateOf("Revise the next JEE topic") }
                 var reminderDelay by remember { mutableStateOf("30") }
                 var endpointDraft by remember { mutableStateOf(AiBackendSettings(this@MainActivity).endpoint()) }
@@ -185,6 +193,7 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(8.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { reminderOpen = true }) { Text("STUDY REMINDER") }
+                                OutlinedButton(onClick = { planOpen = true }) { Text("MULTI-STEP PLAN") }
                                 OutlinedButton(onClick = { memoryOpen = true; memoryDraft = ""; editingMemoryId = null; refreshLocalData() }) { Text("MEMORY & HISTORY") }
                                 OutlinedButton(onClick = { endpointDraft = AiBackendSettings(this@MainActivity).endpoint(); tokenDraft = ""; configOpen = true }) { Text("CONFIGURE AI BACKEND") }
                             }
@@ -236,6 +245,61 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            if (planOpen) {
+                val previewPlan = StudyPlanEngine.parseReminderPlan(planTitle, planLines)
+                AlertDialog(
+                    onDismissRequest = { planOpen = false },
+                    title = { Text("JARVIS · MULTI-STEP PLAN") },
+                    text = {
+                        Column(
+                            modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Create up to five one-time reminders. Each line uses: minutes from now | reminder title. Nothing runs until you approve the exact preview.")
+                            OutlinedTextField(value = planTitle, onValueChange = { planTitle = it.take(100) }, label = { Text("Plan name") }, singleLine = true)
+                            OutlinedTextField(
+                                value = planLines,
+                                onValueChange = { planLines = it.take(700) },
+                                label = { Text("Steps · one per line") },
+                                minLines = 3,
+                                maxLines = 5
+                            )
+                            if (previewPlan == null) {
+                                Text("Enter 1–5 valid steps. Delay must be 1–10080 minutes.")
+                            } else {
+                                Text("PREVIEW · ${previewPlan.steps.size} STEPS")
+                                previewPlan.steps.forEachIndexed { index, step ->
+                                    val action = step.action as JarvisAction.ScheduleReminder
+                                    Text("${index + 1}. In ${action.delayMinutes} min: ${action.title}")
+                                }
+                            }
+                            Text("Only local reminders are supported. No Hold Fast task or focus setting is changed.")
+                        }
+                    },
+                    confirmButton = {
+                        Button(enabled = previewPlan != null, onClick = {
+                            val plan = previewPlan
+                            if (plan != null && Build.VERSION.SDK_INT >= 33 &&
+                                ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                voiceReply = "Enable JARVIS notifications in Android Settings, then approve the plan again."
+                                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                            } else if (plan != null) {
+                                val digest = StudyPlanEngine.approvalDigest(plan)
+                                val result = StudyPlanEngine.execute(plan, digest) { action ->
+                                    when (action) {
+                                        is JarvisAction.ScheduleReminder ->
+                                            StudyReminderWorker.schedule(this@MainActivity, action.title, action.delayMinutes) != null
+                                    }
+                                }
+                                LocalDataVault(this@MainActivity).appendActionAudit(plan.title, result.status.name, result.completedSteps)
+                                voiceReply = result.message + " Completed: ${result.completedSteps}/${plan.steps.size}."
+                                planOpen = false
+                            }
+                        }) { Text("APPROVE & EXECUTE PLAN") }
+                    },
+                    dismissButton = { TextButton(onClick = { planOpen = false }) { Text("CANCEL") } }
+                )
+            }
             if (reminderOpen) {
                 AlertDialog(
                     onDismissRequest = { reminderOpen = false },
@@ -320,6 +384,9 @@ class MainActivity : ComponentActivity() {
                                 shareStudyContext = false
                                 holdFastStudySummary = "Saved Hold Fast context cleared."
                             }) { Text("CLEAR SYNCED STUDY DATA") }
+                            Text("RECENT ACTION HISTORY")
+                            LocalDataVault(this@MainActivity).recentActionAudit().forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            if (LocalDataVault(this@MainActivity).recentActionAudit().isEmpty()) Text("No approved plan executions recorded.")
                             Text("Conversation history: " + conversation.size + " displayed entries")
                             TextButton(onClick = {
                                 lifecycleScope.launch {
@@ -508,6 +575,16 @@ class MainActivity : ComponentActivity() {
                     val progress = root.optJSONObject("progress") ?: JSONObject()
                     val missions = root.optJSONArray("missions")
                     val missionCount = missions?.length() ?: 0
+                    val tasks = (0 until minOf(missionCount, 15)).mapNotNull { i ->
+                        missions?.optJSONObject(i)?.let { item ->
+                            StudyTask(
+                                title = item.optString("title").take(160),
+                                priority = item.optString("priority"),
+                                dueYmd = item.optInt("due_ymd")
+                            )
+                        }
+                    }
+                    val recommendation = LocalStudyAdvisor.recommend(tasks)
                     val dayType = timetable.optString("day_type", "unknown")
                     val focusSessions = progress.optLong("completed_focus_sessions_today")
                     val focusMinutes = progress.optLong("focus_seconds_today") / 60
@@ -522,6 +599,7 @@ class MainActivity : ComponentActivity() {
                         append("$focusSessions completed focus sessions · ")
                         append("$focusMinutes focus minutes today")
                         if (missionTitles.isNotEmpty()) append("\nNext missions: " + missionTitles.joinToString(" • "))
+                        if (recommendation != null) append("\nLOCAL SUGGESTION: " + recommendation.title + " (" + recommendation.reason + ")")
                     }
                 } catch (_: Exception) {
                     holdFastStudySummary = "Hold Fast returned an unreadable study snapshot."
