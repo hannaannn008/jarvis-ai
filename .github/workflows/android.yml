@@ -12,8 +12,10 @@ on:
       - feature/phase-5-production-hardening-release
       - feature/sentinel-release-candidate-v2
       - feature/sentinel-guardian-reliability-v3
+      - feature/sentinel-guardian-lifecycle-v4
   pull_request:
     branches:
+      - feature/sentinel-guardian-reliability-v3
       - main
       - feature/phase-2-holdfast-context
       - feature/phase-3-approved-study-reminders
