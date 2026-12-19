@@ -56,6 +56,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools;platforms;android-35;build-tools;35.0.0'
+          accept-android-sdk-licenses: true
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
@@ -66,11 +70,17 @@ jobs:
       - name: Assemble debug and release APKs
         run: gradle :app:assembleDebug :app:assembleRelease
       - name: Verify APK outputs and calculate SHA-256
+        shell: bash
         run: |
+          set -euo pipefail
           test -s app/build/outputs/apk/debug/app-debug.apk
-          test -s app/build/outputs/apk/release/app-release-unsigned.apk
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -s "$RELEASE_APK" ]]; then
+            RELEASE_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          test -s "$RELEASE_APK"
           (cd app/build/outputs/apk/debug && sha256sum app-debug.apk > app-debug.apk.sha256)
-          (cd app/build/outputs/apk/release && sha256sum app-release-unsigned.apk > app-release-unsigned.apk.sha256)
+          sha256sum "$RELEASE_APK" > app/build/outputs/apk/release/release-apk.sha256
           test "$(stat -c%s app/build/outputs/apk/debug/app-debug.apk)" -gt 1000000
       - name: Upload verified build outputs
         uses: actions/upload-artifact@v4
@@ -79,6 +89,6 @@ jobs:
           path: |
             app/build/outputs/apk/debug/app-debug.apk
             app/build/outputs/apk/debug/app-debug.apk.sha256
-            app/build/outputs/apk/release/app-release-unsigned.apk
-            app/build/outputs/apk/release/app-release-unsigned.apk.sha256
+            app/build/outputs/apk/release/app-release*.apk
+            app/build/outputs/apk/release/release-apk.sha256
           if-no-files-found: error
