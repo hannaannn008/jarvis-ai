@@ -17,7 +17,7 @@ The apps remain separate Android packages. Cross-app communication uses a narrow
 - Animated holographic humanoid rendered natively in Compose Canvas; existing visual design is preserved.
 - Offline deterministic mentor decision engine and opt-in foreground guardian.
 - User-started voice session using Android SpeechRecognizer and TextToSpeech, with persistent notification Stop control and optional Quick Settings tile.
-- Provider-neutral `AiProvider` / `AiConversationEngine` contract and bounded in-memory context.
+- Provider-neutral `AiProvider` / `AiConversationEngine` contract with encrypted persistent conversation history and user-controlled learner memory.
 - Cloudflare Worker backend source using the Workers AI binding and an allow-listed model.
 - HTTPS Android client with connect/read/call timeouts and cancellation of the active HTTP call.
 - Worker access token stored encrypted using an Android Keystore AES-GCM key.
@@ -30,9 +30,9 @@ The apps remain separate Android packages. Cross-app communication uses a narrow
 - The Worker has not been deployed; no real provider response has been verified end-to-end.
 - No Cloudflare account, KV namespace, Worker URL or access token has been supplied/configured.
 - KV rate limiting is best-effort because KV is eventually consistent; it is not a billing-grade global limiter.
-- No persistent conversation history or long-term memory; context is bounded and held in process memory only.
+- Local encrypted conversation history and user-controlled learner memory are available; there is no cloud memory sync.
 - No user-controlled JEE memory/mission editor or adaptive tutoring workflow.
-- No structured model tool-calling/action registry.
+- A narrow user-approved multi-step reminder planner exists; model-generated tool calls and Hold Fast write actions are not supported.
 - Hold Fast source and bridge could not be revalidated from the currently accessible repository contents.
 - Physical-device validation on the Lenovo Tab M8 Android 13 is still required.
 - No signed production release.
@@ -89,4 +89,4 @@ Initial target: Lenovo Tab M8 TB301XU running Android 13. Animation and backgrou
 3. Verify text, voice, TTS, cancellation, offline errors and token persistence on-device.
 4. Revalidate the Hold Fast bridge against its actual source and installed app.
 5. Add backend integration tests and stronger globally consistent rate limiting before production use.
-6. Complete physical-device validation before any signed release.
+6. Complete physical-device validation and owner-controlled production signing before any release.

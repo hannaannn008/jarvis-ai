@@ -10,7 +10,10 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import java.time.LocalDate
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.nexora.jarvis.HoldFastInterventionActivity
 import com.nexora.jarvis.MainActivity
 import com.nexora.jarvis.brain.ActivityKind
@@ -26,10 +29,11 @@ class FocusGuardianService : Service() {
     private val monitor by lazy { UsageMonitor(this) }
     private val brain = MentorBrain()
     private var currentPackage: String? = null
-    private var lastEvaluatedPackage: String? = null
     private var lastQueryTime = System.currentTimeMillis() - 15_000L
+    private val distractionGate = SustainedDistractionGate()
     private var distractionCount = 0
-    private var lastInterventionAt = 0L
+    private val interventionThrottle = InterventionThrottle()
+    private var interventionState = InterventionThrottle.State()
 
     private val poll = object : Runnable {
         override fun run() {
@@ -41,18 +45,53 @@ class FocusGuardianService : Service() {
             }
 
             val now = System.currentTimeMillis()
-            currentPackage = monitor.updateForegroundPackage(currentPackage, lastQueryTime, now)
+            val powerManager = getSystemService(PowerManager::class.java)
+            if (powerManager?.isInteractive != true) {
+                // Advance the query cursor while asleep. Otherwise wake-up can replay old
+                // foreground events from the locked interval and misidentify the active app.
+                lastQueryTime = now
+                currentPackage = null
+                resetDistractionWindow()
+                updateGuardianNotification("Display is off · distraction timer paused")
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
+
+            // Wall-clock corrections must not create an oversized or reversed UsageEvents window.
+            if (now <= lastQueryTime) {
+                lastQueryTime = now
+                currentPackage = null
+                resetDistractionWindow()
+                updateGuardianNotification("Device time changed · waiting for fresh app activity")
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
+
+            currentPackage = try {
+                monitor.updateForegroundPackage(currentPackage, lastQueryTime, now)
+            } catch (_: SecurityException) {
+                currentPackage = null
+                resetDistractionWindow()
+                setGuardianEnabled(false)
+                updateGuardianNotification("Usage Access was revoked. Re-enable it in Android Settings.")
+                stopSelf()
+                return
+            }
             lastQueryTime = now
 
             val pkg = currentPackage
-            if (pkg != null && pkg != packageName && pkg != HOLDFAST_PACKAGE && pkg != SYSTEM_UI) {
-                if (pkg != lastEvaluatedPackage) {
-                    lastEvaluatedPackage = pkg
-                    val kind = monitor.classify(pkg)
-                    if (kind != ActivityKind.UNKNOWN) evaluateDistraction(kind, now)
-                }
-            } else {
-                lastEvaluatedPackage = pkg
+            if (!isHoldFastFocusFresh(now)) {
+                resetDistractionWindow()
+                updateGuardianNotification("Waiting for a recent ACTIVE Hold Fast focus snapshot. Sync Hold Fast in JARVIS.")
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
+            val kind = pkg?.takeIf {
+                it != packageName && it != HOLDFAST_PACKAGE && it != SYSTEM_UI
+            }?.let(monitor::classify) ?: ActivityKind.UNKNOWN
+
+            if (distractionGate.shouldIntervene(pkg, kind, now)) {
+                evaluateDistraction(kind, now)
             }
 
             handler.postDelayed(this, POLL_INTERVAL_MS)
@@ -62,6 +101,7 @@ class FocusGuardianService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        interventionState = loadInterventionState()
         startForeground(NOTIFICATION_ID, guardianNotification("Starting local focus monitor…"))
     }
 
@@ -91,18 +131,50 @@ class FocusGuardianService : Service() {
             .apply()
     }
 
+    private fun resetDistractionWindow() {
+        distractionGate.reset()
+    }
+
+    private fun isHoldFastFocusFresh(now: Long): Boolean {
+        val prefs = getSharedPreferences(HOLDFAST_STATUS_PREFS, Context.MODE_PRIVATE)
+        val active = prefs.getBoolean(HOLDFAST_FOCUS_ACTIVE, false)
+        val checkedAt = prefs.getLong(HOLDFAST_CHECKED_AT, 0L)
+        return active && checkedAt > 0L && now >= checkedAt &&
+            now - checkedAt <= HOLDFAST_STATUS_MAX_AGE_MS
+    }
+
     private fun evaluateDistraction(kind: ActivityKind, now: Long) {
+        val day = LocalDate.now().toString()
+        if (!interventionThrottle.canIntervene(now, day, interventionState)) {
+            updateGuardianNotification("No new nudge sent · cooldown or six-nudges-per-day cap active")
+            return
+        }
         distractionCount += 1
         val decision = brain.evaluate(
             activity = kind,
             confidence = .92f,
             repeatedDistractions = (distractionCount - 1).coerceAtLeast(0),
-            missionLabel = "your JEE study mission"
+            missionLabel = "your active Hold Fast mission"
         )
         if (decision.level == InterventionLevel.NONE) return
-        if (now - lastInterventionAt < INTERVENTION_COOLDOWN_MS) return
-        lastInterventionAt = now
+        if (!canPostInterventionNotifications()) {
+            updateGuardianNotification("Mentor nudge not delivered · enable JARVIS notifications and the Mentor Interventions channel")
+            return
+        }
+        interventionState = interventionThrottle.record(now, day, interventionState)
+        saveInterventionState(interventionState)
+        updateGuardianNotification("Nudge sent · ${interventionState.interventionsToday}/6 today · 2-minute cooldown")
         showIntervention(decision.message, decision.level.name, decision.shouldRequestHoldFastAction)
+    }
+
+    private fun canPostInterventionNotifications(): Boolean {
+        val manager = getSystemService(NotificationManager::class.java)
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            val channel = manager.getNotificationChannel(INTERVENTION_CHANNEL_ID) ?: return false
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+        }
+        return true
     }
 
     private fun showIntervention(message: String, level: String, offerHoldFast: Boolean) {
@@ -139,6 +211,23 @@ class FocusGuardianService : Service() {
         )
     }
 
+    private fun loadInterventionState(): InterventionThrottle.State {
+        val prefs = getSharedPreferences(INTERVENTION_PREFS, Context.MODE_PRIVATE)
+        return InterventionThrottle.State(
+            lastInterventionAtMs = prefs.getLong(KEY_LAST_INTERVENTION_AT, 0L),
+            localDay = prefs.getString(KEY_INTERVENTION_DAY, "").orEmpty(),
+            interventionsToday = prefs.getInt(KEY_INTERVENTION_COUNT, 0).coerceIn(0, 6)
+        )
+    }
+
+    private fun saveInterventionState(state: InterventionThrottle.State) {
+        getSharedPreferences(INTERVENTION_PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_LAST_INTERVENTION_AT, state.lastInterventionAtMs)
+            .putString(KEY_INTERVENTION_DAY, state.localDay)
+            .putInt(KEY_INTERVENTION_COUNT, state.interventionsToday)
+            .apply()
+    }
+
     private fun createChannels() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -173,11 +262,19 @@ class FocusGuardianService : Service() {
         const val ACTION_STOP = "com.nexora.jarvis.action.STOP_GUARDIAN"
         private const val HOLDFAST_PACKAGE = "com.lockin.app"
         private const val SYSTEM_UI = "com.android.systemui"
+        private const val HOLDFAST_STATUS_PREFS = "jarvis_holdfast_status"
+        private const val HOLDFAST_FOCUS_ACTIVE = "focus_active"
+        private const val HOLDFAST_CHECKED_AT = "checked_at_ms"
+        private const val HOLDFAST_STATUS_MAX_AGE_MS = 90_000L
         private const val CHANNEL_ID = "jarvis_guardian"
         private const val INTERVENTION_CHANNEL_ID = "jarvis_interventions"
+        private const val INTERVENTION_PREFS = "jarvis_intervention_limits"
+        private const val KEY_LAST_INTERVENTION_AT = "last_intervention_at_ms"
+        private const val KEY_INTERVENTION_DAY = "intervention_local_day"
+        private const val KEY_INTERVENTION_COUNT = "interventions_today"
         private const val NOTIFICATION_ID = 4107
         private const val INTERVENTION_NOTIFICATION_ID = 4108
         private const val POLL_INTERVAL_MS = 5_000L
-        private const val INTERVENTION_COOLDOWN_MS = 30_000L
+
     }
 }

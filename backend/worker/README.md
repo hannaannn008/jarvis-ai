@@ -2,21 +2,19 @@
 
 Cloudflare Worker + Workers AI. The model runs server-side; no provider key is placed in the APK.
 
-## Free-tier basis
+## Deploy
 
-The Worker uses `@cf/zai-org/glm-4.7-flash`, which Cloudflare lists among models available on Workers Free. Workers AI currently includes 10,000 Neurons/day at no charge. Availability and quotas can change; check Cloudflare's current model catalog and billing dashboard before deployment.
+Requires a Cloudflare account with Workers AI enabled and Wrangler deployment permissions.
 
-## Configure and deploy
+1. Configure the GitHub repository Actions secrets:
+   - `CLOUDFLARE_API_TOKEN`: token scoped to this account with permission to deploy Workers, manage Worker secrets and deploy Durable Objects.
+   - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare account ID.
+   - `JARVIS_ACCESS_TOKEN`: random private token of at least 32 characters. Do not reuse a password.
+2. Open GitHub Actions → **Deploy JARVIS AI backend** → **Run workflow**.
+3. The workflow installs Wrangler, sets the Worker secret and deploys the Worker plus the SQLite-backed Durable Object migration.
+4. Copy the deployed Worker URL and configure JARVIS → **CONFIGURE AI BACKEND** with that URL and the same access token.
 
-Requires a Cloudflare account with Workers AI enabled and Wrangler authenticated.
-
-1. From this directory, install dependencies: `npm install`.
-2. Create a KV namespace: `npx wrangler kv namespace create RATE_LIMITS`.
-3. Replace `REPLACE_WITH_KV_NAMESPACE_ID` in `wrangler.toml` with the returned ID.
-4. Generate a long random access token locally. Do not paste it into GitHub or this chat.
-5. Set it as a Worker secret: `npx wrangler secret put JARVIS_ACCESS_TOKEN`.
-6. Deploy: `npx wrangler deploy`.
-7. Keep the token private. Enter the Worker URL and token in the JARVIS app's backend settings in JARVIS → CONFIGURE AI BACKEND.
+The workflow never prints the access token. Do not add secrets to source files, issues or pull requests. If the token is rotated, update the Worker secret and Android app setting together.
 
 ## API
 
@@ -32,29 +30,20 @@ Requires a Cloudflare account with Workers AI enabled and Wrangler authenticated
 
 The response is `{ "text": "...", "provider_id": "...", "model_id": "..." }`.
 
-## Security and limits
+## Security controls
 
-- Provider access is through the Worker AI binding; no model API key is shipped to Android.
-- The access token is a server-side secret and must be stored by the Android app using Android Keystore encryption. Do not hard-code it.
-- Request body, message count, per-message length, output tokens, and allowed route are bounded.
-- KV-based rate limiting is 30 requests per hour per bearer token. KV is eventually consistent; this is a best-effort abuse limit, not a billing-grade global quota.
-- CORS is not authentication. The bearer token is the authentication boundary.
-- Responses are not cached. Prompts and outputs are sent to Cloudflare Workers AI; review Cloudflare's current data terms before using sensitive information.
-- Network/provider errors are returned as safe generic errors; provider credentials and raw exception text are never returned.
-- The backend accepts conversation messages only. It has no device-control, Hold Fast policy, or Sentinel mutation endpoint.
+- Provider access is through the Worker AI binding; no provider API key is shipped to Android.
+- The Worker requires a bearer token of at least 32 characters and verifies it without returning secret material.
+- Body size, message count, message length, role order and output token count are bounded.
+- Only POST `/v1/chat` and a valid JSON content type are accepted.
+- Browser CORS is denied by default. If a browser client is ever added, configure one exact allowed origin; wildcard origins are rejected. Native Android requests normally omit the Origin header.
+- Rate limiting uses one SQLite-backed Durable Object per hashed bearer token. Counter updates are transactional; the Worker fails closed with 503 if the limiter is unavailable. Default limit: 30 accepted requests per token per hour.
+- Responses use `cache-control: no-store`, `nosniff`, and no-referrer headers.
+- Provider output must be a string within the response size cap. Raw provider exceptions are never returned.
+- The backend accepts chat messages only. It has no device-control, Hold Fast mutation or Sentinel-policy endpoint.
 
-## GitHub Actions deployment (no local computer required)
+## Data and availability
 
-The repository includes `.github/workflows/deploy-ai-backend.yml`, a manual deployment workflow. Before running it:
+Prompts and outputs are sent to Cloudflare Workers AI. Review Cloudflare's current data terms, model availability, quotas and billing before using personal or sensitive data. The Worker does not provide end-to-end encryption against the AI provider. Do not send passwords, authentication secrets or sensitive personal information.
 
-1. In Cloudflare, create a Workers KV namespace named `RATE_LIMITS` and copy its namespace ID.
-2. In the JARVIS GitHub repository settings, add the repository variable `RATE_LIMITS_KV_ID` with that namespace ID.
-3. Add these repository Actions secrets:
-   - `CLOUDFLARE_API_TOKEN`: a Cloudflare API token with permission to deploy Workers, manage the Worker secret, use Workers AI and write to the KV namespace.
-   - `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account ID.
-   - `JARVIS_ACCESS_TOKEN`: a random private token of at least 32 characters. Do not use a password you use elsewhere.
-4. Open GitHub Actions → **Deploy JARVIS AI backend** → **Run workflow**.
-
-The workflow installs Wrangler, configures the KV namespace ID, sets the access token as a Worker secret, and deploys the Worker. It does not print the secret in its logs. Do not add these values to source files, issues or pull requests.
-
-After deployment, use the Worker URL and the same access token in JARVIS → **CONFIGURE AI BACKEND**. If you rotate the token, update the Worker secret and the app setting together.
+Cloudflare service availability, free allocations and model catalog can change. A passing CI test does not establish a deployed live provider response. Verify the deployed Worker with a real authenticated request after deployment, without exposing the token in logs or support messages.
