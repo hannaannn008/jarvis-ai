@@ -28,3 +28,14 @@ Debug APKs are not release builds and must not be used to validate production si
 ## Important
 
 The workflows and Gradle signing configuration are prepared in source control, but signing is not active until the owner adds the four secrets. GitHub repository secrets are not readable or writable through the current GitHub connection.
+
+## Generate one owner-controlled keystore
+
+On a trusted terminal (or a private, non-shared build session), generate the key **once**:
+
+```bash
+keytool -genkeypair -v -keystore shared-release.jks -alias shared-release -keyalg RSA -keysize 2048 -validity 10000
+base64 -w 0 shared-release.jks > shared-release.b64
+```
+
+Choose a strong keystore password and key password. Keep the `.jks` file and passwords in secure backups. Copy the Base64 text into the `ANDROID_KEYSTORE_BASE64` secret and the matching password/alias values into the other three secrets. Do not upload the keystore or Base64 text to a public repository or paste them into a chat.
