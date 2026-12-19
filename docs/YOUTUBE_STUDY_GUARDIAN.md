@@ -20,3 +20,16 @@ StudyGuardianEngine is a pure Kotlin decision layer. It has no camera, image, mi
 5. Add device tests for permission denial, app backgrounding, screen lock, rotation, camera unavailable, and false positives.
 
 This branch is a foundation, not a claim that camera detection is already active.
+
+## Camera implementation added in this branch
+- A user-started camera foreground service watches YouTube's foreground-app state using Usage Access.
+- On Android 10 or later, a YouTube `USER_INTERACTION` event resets the idle timer. After 12 minutes without such an event, JARVIS performs an approximately 8-second front-camera check.
+- ML Kit face detection runs locally. It evaluates repeated eye-closure and a sustained head-down angle together; a head angle alone is not enough for a check-in.
+- The camera is not opened continuously. The ongoing notification contains a Stop action. Screen-off pauses monitoring.
+- Images are consumed from CameraX frames and closed after inference; no image/video persistence or network upload is implemented.
+
+## Known limitations
+- Android's usage interaction events are not guaranteed to represent every possible gesture on every device/app version. Treat the 12-minute threshold as best-effort, not a perfect touch sensor.
+- Face cues cannot establish that someone is asleep, confused, understanding a lecture, or lying on a bed. The current implementation does not contain a full-body pose model, so it cannot reliably classify lying/reclined posture.
+- Face angle and eye-open probabilities vary with lighting, camera position, glasses, face orientation, and individual differences. Results are heuristic; an unclear sample produces no conclusion.
+- Real-device validation on the Lenovo Tab M8 is required for camera availability, thermals, battery, and background-service restrictions before release.
