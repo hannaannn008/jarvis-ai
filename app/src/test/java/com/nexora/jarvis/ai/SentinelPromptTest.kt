@@ -26,4 +26,22 @@ class SentinelPromptTest {
         assertTrue(prompt.contains("182.0/300.0"))
         assertFalse(prompt.contains("invented score"))
     }
+
+    @Test fun combinedAppContextNeverExceedsWorkerPerMessageLimit() {
+        val prompt = SentinelPrompt.instructions(
+            userPreferences = (1..20).map { "p".repeat(240) },
+            holdFastSnapshot = "s".repeat(8_000),
+            holdFastLiveStatus = "l".repeat(500),
+            nexoraRecallStatus = "r".repeat(500),
+            nexoraPerformanceSummary = "n".repeat(1_800)
+        )
+        assertTrue(prompt.length <= 8_000)
+        assertTrue(prompt.startsWith("You are JARVIS"))
+        assertTrue(prompt.contains("USER-APPROVED PREFERENCES"))
+        assertTrue(prompt.contains("VERIFIED HOLD FAST SNAPSHOT"))
+        assertTrue(prompt.contains("VERIFIED LIVE HOLD FAST"))
+        assertTrue(prompt.contains("USER-APPROVED NEXORA REAL-PYQ"))
+        assertTrue(prompt.contains("VERIFIED NEXORA DAILY RECALL"))
+        assertTrue(prompt.contains("Hold Fast owns restrictions"))
+    }
 }
