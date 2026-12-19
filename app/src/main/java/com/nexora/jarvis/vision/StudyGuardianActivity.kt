@@ -31,6 +31,14 @@ import com.nexora.jarvis.ui.JarvisTheme
 
 class StudyGuardianActivity : ComponentActivity() {
     private var status by mutableStateOf("Monitoring is off.")
+    private var monitoringActive by mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        monitoringActive = getSharedPreferences(StudyGuardianService.PREFS, MODE_PRIVATE)
+            .getBoolean(StudyGuardianService.KEY_RUNNING, false)
+        if (monitoringActive) status = "Monitoring is active. Open YouTube for lecture checks."
+    }
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) requestNotificationsAndStart()
         else status = "Camera permission denied. Monitoring remains off."
@@ -52,7 +60,9 @@ class StudyGuardianActivity : ComponentActivity() {
                         Text("The camera cannot reliably determine confusion, understanding, or whether you are lying down. Head angle and eye cues are only rough indicators; an unclear sample produces no conclusion.")
                         Text("Monitoring is visible through an ongoing notification. Use STOP MONITORING at any time. Camera use starts only after you tap Start.")
                         Text(status, color = MaterialTheme.colorScheme.secondary)
-                        Button(onClick = { beginSetup() }) { Text("START STUDY MONITORING") }
+                        Button(onClick = { beginSetup() }, enabled = !monitoringActive) {
+                            Text(if (monitoringActive) "MONITORING ACTIVE" else "START STUDY MONITORING")
+                        }
                         OutlinedButton(onClick = { stopMonitoring(); finish() }) { Text("STOP & CLOSE") }
                         Spacer(Modifier.height(8.dp))
                     }
@@ -84,6 +94,7 @@ class StudyGuardianActivity : ComponentActivity() {
     private fun startMonitoring() {
         try {
             ContextCompat.startForegroundService(this, Intent(this, StudyGuardianService::class.java))
+            monitoringActive = true
             status = "Study Guardian started. Open YouTube; checks run only during YouTube foreground use."
         } catch (_: Exception) {
             status = "Android could not start monitoring. Keep this screen open and try again."
@@ -91,7 +102,11 @@ class StudyGuardianActivity : ComponentActivity() {
     }
 
     private fun stopMonitoring() {
-        stopService(Intent(this, StudyGuardianService::class.java).setAction(StudyGuardianService.ACTION_STOP))
+        stopService(Intent(this, StudyGuardianService::class.java))
+        getSharedPreferences(StudyGuardianService.PREFS, MODE_PRIVATE).edit()
+            .putBoolean(StudyGuardianService.KEY_RUNNING, false).apply()
+        monitoringActive = false
+        status = "Monitoring stopped."
     }
 
     private fun hasUsageAccess(): Boolean {
