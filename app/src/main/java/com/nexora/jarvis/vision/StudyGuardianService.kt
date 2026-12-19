@@ -143,6 +143,7 @@ class StudyGuardianService : LifecycleService() {
             stopSelf()
             return START_NOT_STICKY
         }
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, true).apply()
         queryCursor = System.currentTimeMillis() - 5_000L
         lastInteractionAt = System.currentTimeMillis()
         handler.removeCallbacks(poll)
@@ -311,6 +312,7 @@ class StudyGuardianService : LifecycleService() {
     }
 
     override fun onDestroy() {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RUNNING, false).apply()
         handler.removeCallbacksAndMessages(null)
         stopCameraCheck()
         try { faceDetector?.close() } catch (_: Exception) { }
@@ -320,6 +322,8 @@ class StudyGuardianService : LifecycleService() {
 
     companion object {
         const val ACTION_STOP = "com.nexora.jarvis.vision.STOP_STUDY_GUARDIAN"
+        const val PREFS = "jarvis_youtube_study_guardian"
+        const val KEY_RUNNING = "monitoring_running"
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
         private const val CHANNEL_ID = "jarvis_youtube_study_guardian"
         private const val NOTIFICATION_ID = 7301
