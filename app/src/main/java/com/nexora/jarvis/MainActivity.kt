@@ -45,6 +45,8 @@ class MainActivity : ComponentActivity() {
     private var holdFastSummary by mutableStateOf("Not connected · tap SYNC")
     private var holdFastActive by mutableStateOf(false)
     private var holdFastStudySummary by mutableStateOf("Study data not synced yet.")
+    private var nexoraRecallSummary by mutableStateOf("Nexora not connected · waiting for today's recall status")
+    private var nexoraPerformanceSummary by mutableStateOf("No performance summary shared yet.")
     private var usageAccessGranted by mutableStateOf(false)
     private var voiceStatus by mutableStateOf("VOICE STANDBY")
     private var voiceReply by mutableStateOf("Tap TALK TO JARVIS, then say “Hey Jarvis”.")
@@ -104,6 +106,18 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         usageAccessGranted = hasUsageAccess()
+        nexoraRecallSummary = com.nexora.jarvis.focus.NexoraRecallStatusReceiver.promptSummary(this)
+            ?: "No valid Nexora recall status received for today."
+        nexoraPerformanceSummary = com.nexora.jarvis.focus.NexoraPerformanceSummaryReceiver.promptSummary(this)
+            ?: "No performance summary shared yet. Share it from Nexora → Arena → Chapters."
+        val liveHoldFast = com.nexora.jarvis.focus.HoldFastStatusReceiver.currentSummary(this)
+        if (liveHoldFast != null) {
+            holdFastActive = liveHoldFast.active
+            holdFastSummary = liveHoldFast.text
+        } else {
+            holdFastActive = false
+            holdFastSummary = "No fresh Hold Fast status · sync the companion app."
+        }
         voiceSessionActive = getSharedPreferences(VoiceSessionService.PREFS, MODE_PRIVATE)
             .getBoolean(VoiceSessionService.KEY_ACTIVE, false)
         if (voiceSessionActive) {
@@ -146,7 +160,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("J.A.R.V.I.S.", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.headlineMedium)
-                            Text("PERSONAL AI MENTOR  •  VOICE + TEXT", color = Color(0xFF7896A8), style = MaterialTheme.typography.labelSmall)
+                            Text("STUDY SENTINEL  •  VOICE + TEXT", color = Color(0xFF7896A8), style = MaterialTheme.typography.labelSmall)
                         }
                         HologramMentor(
                             modifier = Modifier.fillMaxWidth().weight(1f),
@@ -176,7 +190,7 @@ class MainActivity : ComponentActivity() {
                                     onValueChange = { draft = it },
                                     modifier = Modifier.weight(1f),
                                     singleLine = true,
-                                    label = { Text("Message JARVIS") }
+                                    label = { Text("Give JARVIS a focus command") }
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Button(onClick = {
@@ -232,9 +246,20 @@ class MainActivity : ComponentActivity() {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { syncHoldFast() }) { Text("SYNC STATUS") }
                                 OutlinedButton(onClick = { syncHoldFastStudyContext() }) { Text("SYNC STUDY DATA") }
-                                OutlinedButton(onClick = { requestHoldFastIntervention() }) { Text("TEST MENTOR NUDGE") }
+                                OutlinedButton(onClick = { requestHoldFastIntervention() }) { Text("TEST SENTINEL HANDOFF") }
                             }
                             Text(holdFastStudySummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
+                            Spacer(Modifier.height(6.dp))
+                            Text("NEXORA RECALL LINK", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelLarge)
+                            Text(nexoraRecallSummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = { openNexora() }) { Text("OPEN NEXORA · REFRESH STATUS") }
+                            Spacer(Modifier.height(6.dp))
+                            Text("NEXORA PERFORMANCE · USER-SHARED", color = Color(0xFF7DEBFF), style = MaterialTheme.typography.labelLarge)
+                            Text(nexoraPerformanceSummary, color = Color(0xFFB6D9E8), style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = {
+                                com.nexora.jarvis.focus.NexoraPerformanceSummaryReceiver.clear(this@MainActivity)
+                                nexoraPerformanceSummary = "No performance summary shared yet."
+                            }) { Text("CLEAR SHARED PERFORMANCE DATA") }
                             Text(
                                 "Voice is user-started. The notification and Quick Settings tile provide controls outside JARVIS.",
                                 color = Color(0xFF607889), style = MaterialTheme.typography.labelSmall
@@ -521,6 +546,15 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun openNexora() {
+        val launch = packageManager.getLaunchIntentForPackage("com.jeememory.recall")
+        if (launch == null) {
+            voiceReply = "Nexora is not installed. Install the matching Nexora build to connect recall tracking."
+            return
+        }
+        startActivity(launch)
+    }
+
     private fun syncHoldFast() {
         val intent = Intent(ACTION_HOLDFAST_STATUS).setClassName(HOLDFAST_PACKAGE, HOLDFAST_BRIDGE)
         try {
@@ -544,7 +578,7 @@ class MainActivity : ComponentActivity() {
 
     private fun requestHoldFastIntervention() {
         val intent = Intent(ACTION_MENTOR_INTERVENTION).setClassName(HOLDFAST_PACKAGE, HOLDFAST_BRIDGE)
-            .putExtra(EXTRA_MESSAGE, "Distraction detected. Your JEE mission is still waiting. Close the detour and return to the next question.")
+            .putExtra(EXTRA_MESSAGE, "Distraction detected during your study plan. Return to the active Hold Fast mission now.")
         try {
             startActivityForResult(intent, REQUEST_INTERVENTION)
         } catch (_: Exception) {
@@ -561,7 +595,18 @@ class MainActivity : ComponentActivity() {
                 val title = data.getStringExtra(EXTRA_TITLE) ?: "Unknown"
                 val detail = data.getStringExtra(EXTRA_DETAIL).orEmpty()
                 holdFastSummary = if (holdFastActive) "FOCUS ACTIVE · $title · $detail" else "BREAK · $title · $detail"
-            } else holdFastSummary = "Hold Fast did not return a status snapshot."
+                getSharedPreferences("jarvis_holdfast_status", Context.MODE_PRIVATE).edit()
+                    .putBoolean("focus_active", holdFastActive)
+                    .putLong("checked_at_ms", System.currentTimeMillis())
+                    .apply()
+            } else {
+                holdFastActive = false
+                getSharedPreferences("jarvis_holdfast_status", Context.MODE_PRIVATE).edit()
+                    .putBoolean("focus_active", false)
+                    .putLong("checked_at_ms", 0L)
+                    .apply()
+                holdFastSummary = "Hold Fast did not return a status snapshot."
+            }
         } else if (requestCode == REQUEST_STUDY_CONTEXT) {
             val payload = data?.getStringExtra(EXTRA_STUDY_CONTEXT_JSON)
             if (resultCode == RESULT_OK && !payload.isNullOrBlank()) {
