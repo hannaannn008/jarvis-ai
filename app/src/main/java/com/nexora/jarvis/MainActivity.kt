@@ -240,6 +240,11 @@ class MainActivity : ComponentActivity() {
                                     startActivity(Intent(this@MainActivity, com.nexora.jarvis.vision.StudyGuardianActivity::class.java))
                                 }
                             ) { Text("YOUTUBE STUDY GUARDIAN") }
+                            OutlinedButton(
+                                onClick = {
+                                    startActivity(Intent(this@MainActivity, com.nexora.jarvis.focus.HologramOverlaySettingsActivity::class.java))
+                                }
+                            ) { Text("HOLOGRAM SETTINGS") }
                             Text(
                                 if (usageAccessGranted) "USAGE ACCESS · ENABLED" else "USAGE ACCESS · REQUIRED",
                                 color = if (usageAccessGranted) Color(0xFF79E6B0) else Color(0xFFFFB45F),
