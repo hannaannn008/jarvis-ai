@@ -51,6 +51,7 @@ class StudyGuardianService : LifecycleService() {
     @Volatile private var sampleCount = 0
     @Volatile private var eyesClosedCount = 0
     @Volatile private var headLoweredCount = 0
+    @Volatile private var lastFrameAtElapsed = 0L
     private var checkStartedAt = 0L
 
     private val poll = object : Runnable {
@@ -149,7 +150,7 @@ class StudyGuardianService : LifecycleService() {
         handler.removeCallbacks(poll)
         handler.post(poll)
         updateNotification("Active · waiting for 12 minutes without YouTube interaction")
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun hasRequiredPermissions(): Boolean =
@@ -187,6 +188,7 @@ class StudyGuardianService : LifecycleService() {
         sampleCount = 0
         eyesClosedCount = 0
         headLoweredCount = 0
+        lastFrameAtElapsed = 0L
         checkStartedAt = android.os.SystemClock.elapsedRealtime()
         updateNotification("Brief on-device alertness check · camera active")
         val future = ProcessCameraProvider.getInstance(this)
@@ -199,31 +201,39 @@ class StudyGuardianService : LifecycleService() {
                     .build()
                 imageAnalysis = analysis
                 analysis.setAnalyzer(analysisExecutor!!) { proxy ->
+                    val elapsed = android.os.SystemClock.elapsedRealtime()
                     val mediaImage = proxy.image
-                    if (mediaImage == null || !processing.compareAndSet(false, true)) {
+                    if (mediaImage == null || elapsed - lastFrameAtElapsed < FRAME_SAMPLE_INTERVAL_MS ||
+                        !processing.compareAndSet(false, true)) {
                         proxy.close()
                     } else {
-                        val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
-                        faceDetector!!.process(image)
-                            .addOnSuccessListener { faces ->
-                                if (faces.isNotEmpty()) {
-                                    val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
-                                    if (face != null) {
-                                        sampleCount++
-                                        val left = face.leftEyeOpenProbability
-                                        val right = face.rightEyeOpenProbability
-                                        if (left != null && right != null && left < EYE_CLOSED_THRESHOLD && right < EYE_CLOSED_THRESHOLD) {
-                                            eyesClosedCount++
+                        lastFrameAtElapsed = elapsed
+                        try {
+                            val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
+                            faceDetector!!.process(image)
+                                .addOnSuccessListener { faces ->
+                                    if (faces.isNotEmpty()) {
+                                        val face = faces.maxByOrNull { it.boundingBox.width() * it.boundingBox.height() }
+                                        if (face != null) {
+                                            sampleCount++
+                                            val left = face.leftEyeOpenProbability
+                                            val right = face.rightEyeOpenProbability
+                                            if (left != null && right != null && left < EYE_CLOSED_THRESHOLD && right < EYE_CLOSED_THRESHOLD) {
+                                                eyesClosedCount++
+                                            }
+                                            if (face.headEulerAngleX > HEAD_LOWERED_PITCH_DEGREES) headLoweredCount++
                                         }
-                                        if (face.headEulerAngleX > HEAD_LOWERED_PITCH_DEGREES) headLoweredCount++
                                     }
                                 }
-                            }
-                            .addOnCompleteListener {
-                                proxy.close()
-                                processing.set(false)
-                                if (android.os.SystemClock.elapsedRealtime() - checkStartedAt >= SAMPLE_WINDOW_MS) finishCameraCheck()
-                            }
+                                .addOnCompleteListener {
+                                    proxy.close()
+                                    processing.set(false)
+                                    if (android.os.SystemClock.elapsedRealtime() - checkStartedAt >= SAMPLE_WINDOW_MS) finishCameraCheck()
+                                }
+                        } catch (_: Exception) {
+                            proxy.close()
+                            processing.set(false)
+                        }
                     }
                 }
                 provider.unbindAll()
@@ -322,6 +332,7 @@ class StudyGuardianService : LifecycleService() {
         private const val IDLE_TRIGGER_MS = 12 * 60 * 1000L
         private const val CHECK_COOLDOWN_MS = 12 * 60 * 1000L
         private const val SAMPLE_WINDOW_MS = 8_000L
+        private const val FRAME_SAMPLE_INTERVAL_MS = 1_000L
         private const val MIN_VALID_SAMPLES = 5
         private const val EYE_CLOSED_THRESHOLD = 0.25f
         private const val EYES_CLOSED_RATIO = 0.60f
