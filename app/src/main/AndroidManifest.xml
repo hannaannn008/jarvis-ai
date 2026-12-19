@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.front" android:required="false" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
@@ -67,6 +68,14 @@
             android:name=".vision.StudyGuardianService"
             android:exported="false"
             android:foregroundServiceType="camera" />
+
+        <activity
+            android:name=".focus.HologramOverlaySettingsActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".focus.HologramOverlayService"
+            android:exported="false" />
 
         <service
             android:name=".focus.FocusGuardianService"
