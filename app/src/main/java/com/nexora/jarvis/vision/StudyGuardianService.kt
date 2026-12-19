@@ -320,8 +320,6 @@ class StudyGuardianService : LifecycleService() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?): IBinder? = super.onBind(intent)
-
     companion object {
         const val ACTION_STOP = "com.nexora.jarvis.vision.STOP_STUDY_GUARDIAN"
         private const val YOUTUBE_PACKAGE = "com.google.android.youtube"
