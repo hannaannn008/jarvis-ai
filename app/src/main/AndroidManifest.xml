@@ -59,6 +59,15 @@
                 android:value="false" />
         </service>
 
+        <activity
+            android:name=".vision.StudyGuardianActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".vision.StudyGuardianService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
+
         <service
             android:name=".focus.FocusGuardianService"
             android:exported="false" />
