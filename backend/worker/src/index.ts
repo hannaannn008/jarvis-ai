@@ -46,6 +46,50 @@ const json = (body: unknown, status = 200, origin?: string) => {
   return new Response(JSON.stringify(body), { status, headers });
 };
 
+type BoundedBodyResult =
+  | { ok: true; text: string }
+  | { ok: false; reason: "too_large" | "invalid_encoding" | "read_error" };
+
+/** Reads at most maxBytes from the request stream; never buffers an unbounded body. */
+export async function readBoundedBody(request: Request, maxBytes: number): Promise<BoundedBodyResult> {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+    throw new RangeError("maxBytes must be a non-negative safe integer");
+  }
+  const reader = request.body?.getReader();
+  if (!reader) return { ok: true, text: "" };
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel("request body exceeds configured limit").catch(() => undefined);
+        return { ok: false, reason: "too_large" };
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    try {
+      return { ok: true, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+    } catch {
+      return { ok: false, reason: "invalid_encoding" };
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return { ok: false, reason: "read_error" };
+  } finally {
+    try { reader.releaseLock(); } catch { /* reader may already be released */ }
+  }
+}
+
 export function validMessages(value: unknown): value is ChatMessage[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > MAX_MESSAGES) return false;
   if (!value.every((item) =>
@@ -179,14 +223,16 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (declaredLength > MAX_BODY_BYTES) return respond({ error: "request_too_large" }, 413);
   }
 
-  let raw: string;
+  const body = await readBoundedBody(request, MAX_BODY_BYTES);
+  if (!body.ok) {
+    return body.reason === "too_large"
+      ? respond({ error: "request_too_large" }, 413)
+      : respond({ error: body.reason === "invalid_encoding" ? "invalid_body_encoding" : "invalid_body" }, 400);
+  }
+
   let payload: { messages?: unknown; max_output_tokens?: number };
   try {
-    raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
-      return respond({ error: "request_too_large" }, 413);
-    }
-    payload = JSON.parse(raw) as { messages?: unknown; max_output_tokens?: number };
+    payload = JSON.parse(body.text) as { messages?: unknown; max_output_tokens?: number };
   } catch {
     return respond({ error: "invalid_json" }, 400);
   }
