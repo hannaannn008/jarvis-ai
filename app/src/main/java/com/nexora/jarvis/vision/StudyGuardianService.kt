@@ -78,16 +78,28 @@ class StudyGuardianService : LifecycleService() {
                 val event = UsageEvents.Event()
                 while (events.hasNextEvent()) {
                     events.getNextEvent(event)
-                    when (event.eventType) {
-                        UsageEvents.Event.ACTIVITY_RESUMED -> {
-                            foregroundPackage = event.packageName
-                            if (event.packageName == YOUTUBE_PACKAGE) lastInteractionAt = event.timeStamp
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        when (event.eventType) {
+                            UsageEvents.Event.ACTIVITY_RESUMED -> {
+                                foregroundPackage = event.packageName
+                                if (event.packageName == YOUTUBE_PACKAGE) lastInteractionAt = event.timeStamp
+                            }
+                            UsageEvents.Event.ACTIVITY_PAUSED -> {
+                                if (foregroundPackage == event.packageName) foregroundPackage = null
+                            }
+                            UsageEvents.Event.USER_INTERACTION -> {
+                                if (event.packageName == YOUTUBE_PACKAGE) lastInteractionAt = event.timeStamp
+                            }
                         }
-                        UsageEvents.Event.ACTIVITY_PAUSED -> {
-                            if (foregroundPackage == event.packageName) foregroundPackage = null
-                        }
-                        UsageEvents.Event.USER_INTERACTION -> {
-                            if (event.packageName == YOUTUBE_PACKAGE) lastInteractionAt = event.timeStamp
+                    } else {
+                        when (event.eventType) {
+                            UsageEvents.Event.MOVE_TO_FOREGROUND -> {
+                                foregroundPackage = event.packageName
+                                if (event.packageName == YOUTUBE_PACKAGE) lastInteractionAt = event.timeStamp
+                            }
+                            UsageEvents.Event.MOVE_TO_BACKGROUND -> {
+                                if (foregroundPackage == event.packageName) foregroundPackage = null
+                            }
                         }
                     }
                 }
@@ -141,7 +153,8 @@ class StudyGuardianService : LifecycleService() {
     }
 
     private fun hasRequiredPermissions(): Boolean =
-        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
             (getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager).checkOpNoThrow(
                 android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
                 android.os.Process.myUid(),
@@ -235,7 +248,9 @@ class StudyGuardianService : LifecycleService() {
         val enoughSamples = sampleCount >= MIN_VALID_SAMPLES
         val eyesClosedRatio = if (sampleCount > 0) eyesClosedCount.toFloat() / sampleCount else 0f
         val loweredRatio = if (sampleCount > 0) headLoweredCount.toFloat() / sampleCount else 0f
-        val likelyDrowsy = enoughSamples && (eyesClosedRatio >= EYES_CLOSED_RATIO || loweredRatio >= HEAD_LOWERED_RATIO)
+        val likelyDrowsy = enoughSamples &&
+            (eyesClosedRatio >= EYES_CLOSED_RATIO ||
+                (loweredRatio >= HEAD_LOWERED_RATIO && eyesClosedRatio >= SECONDARY_EYE_CLOSED_RATIO))
         if (likelyDrowsy) {
             postCheckIn("Possible drowsiness cues detected. Take a short reset if you need one.")
         } else if (enoughSamples) {
@@ -310,6 +325,7 @@ class StudyGuardianService : LifecycleService() {
         private const val MIN_VALID_SAMPLES = 5
         private const val EYE_CLOSED_THRESHOLD = 0.25f
         private const val EYES_CLOSED_RATIO = 0.60f
+        private const val SECONDARY_EYE_CLOSED_RATIO = 0.25f
         private const val HEAD_LOWERED_PITCH_DEGREES = 28f
         private const val HEAD_LOWERED_RATIO = 0.65f
     }
