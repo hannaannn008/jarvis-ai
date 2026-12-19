@@ -10,6 +10,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import java.time.LocalDate
 import androidx.core.app.NotificationCompat
 import com.nexora.jarvis.HoldFastInterventionActivity
 import com.nexora.jarvis.MainActivity
@@ -29,7 +31,8 @@ class FocusGuardianService : Service() {
     private var lastQueryTime = System.currentTimeMillis() - 15_000L
     private val distractionGate = SustainedDistractionGate()
     private var distractionCount = 0
-    private var lastInterventionAt = 0L
+    private val interventionThrottle = InterventionThrottle()
+    private var interventionState = InterventionThrottle.State()
 
     private val poll = object : Runnable {
         override fun run() {
@@ -41,6 +44,13 @@ class FocusGuardianService : Service() {
             }
 
             val now = System.currentTimeMillis()
+            if (!getSystemService(PowerManager::class.java).isInteractive) {
+                currentPackage = null
+                resetDistractionWindow()
+                updateGuardianNotification("Display is off · distraction timer paused")
+                handler.postDelayed(this, POLL_INTERVAL_MS)
+                return
+            }
             currentPackage = monitor.updateForegroundPackage(currentPackage, lastQueryTime, now)
             lastQueryTime = now
 
@@ -55,9 +65,7 @@ class FocusGuardianService : Service() {
                 it != packageName && it != HOLDFAST_PACKAGE && it != SYSTEM_UI
             }?.let(monitor::classify) ?: ActivityKind.UNKNOWN
 
-            if (distractionGate.shouldIntervene(pkg, kind, now) &&
-                now - lastInterventionAt >= INTERVENTION_COOLDOWN_MS
-            ) {
+            if (distractionGate.shouldIntervene(pkg, kind, now)) {
                 evaluateDistraction(kind, now)
             }
 
@@ -68,6 +76,7 @@ class FocusGuardianService : Service() {
     override fun onCreate() {
         super.onCreate()
         createChannels()
+        interventionState = loadInterventionState()
         startForeground(NOTIFICATION_ID, guardianNotification("Starting local focus monitor…"))
     }
 
@@ -110,6 +119,11 @@ class FocusGuardianService : Service() {
     }
 
     private fun evaluateDistraction(kind: ActivityKind, now: Long) {
+        val day = LocalDate.now().toString()
+        if (!interventionThrottle.canIntervene(now, day, interventionState)) {
+            updateGuardianNotification("No new nudge sent · cooldown or six-nudges-per-day cap active")
+            return
+        }
         distractionCount += 1
         val decision = brain.evaluate(
             activity = kind,
@@ -118,8 +132,9 @@ class FocusGuardianService : Service() {
             missionLabel = "your active Hold Fast mission"
         )
         if (decision.level == InterventionLevel.NONE) return
-        if (now - lastInterventionAt < INTERVENTION_COOLDOWN_MS) return
-        lastInterventionAt = now
+        interventionState = interventionThrottle.record(now, day, interventionState)
+        saveInterventionState(interventionState)
+        updateGuardianNotification("Nudge sent · ${interventionState.interventionsToday}/6 today · 2-minute cooldown")
         showIntervention(decision.message, decision.level.name, decision.shouldRequestHoldFastAction)
     }
 
@@ -155,6 +170,23 @@ class FocusGuardianService : Service() {
             INTERVENTION_NOTIFICATION_ID,
             builder.build()
         )
+    }
+
+    private fun loadInterventionState(): InterventionThrottle.State {
+        val prefs = getSharedPreferences(INTERVENTION_PREFS, Context.MODE_PRIVATE)
+        return InterventionThrottle.State(
+            lastInterventionAtMs = prefs.getLong(KEY_LAST_INTERVENTION_AT, 0L),
+            localDay = prefs.getString(KEY_INTERVENTION_DAY, "").orEmpty(),
+            interventionsToday = prefs.getInt(KEY_INTERVENTION_COUNT, 0).coerceIn(0, 6)
+        )
+    }
+
+    private fun saveInterventionState(state: InterventionThrottle.State) {
+        getSharedPreferences(INTERVENTION_PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_LAST_INTERVENTION_AT, state.lastInterventionAtMs)
+            .putString(KEY_INTERVENTION_DAY, state.localDay)
+            .putInt(KEY_INTERVENTION_COUNT, state.interventionsToday)
+            .apply()
     }
 
     private fun createChannels() {
@@ -197,9 +229,13 @@ class FocusGuardianService : Service() {
         private const val HOLDFAST_STATUS_MAX_AGE_MS = 90_000L
         private const val CHANNEL_ID = "jarvis_guardian"
         private const val INTERVENTION_CHANNEL_ID = "jarvis_interventions"
+        private const val INTERVENTION_PREFS = "jarvis_intervention_limits"
+        private const val KEY_LAST_INTERVENTION_AT = "last_intervention_at_ms"
+        private const val KEY_INTERVENTION_DAY = "intervention_local_day"
+        private const val KEY_INTERVENTION_COUNT = "interventions_today"
         private const val NOTIFICATION_ID = 4107
         private const val INTERVENTION_NOTIFICATION_ID = 4108
         private const val POLL_INTERVAL_MS = 5_000L
-        private const val INTERVENTION_COOLDOWN_MS = 30_000L
+
     }
 }
