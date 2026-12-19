@@ -205,6 +205,18 @@ class FocusGuardianService : Service() {
             builder.addAction(android.R.drawable.ic_media_play, "HAND OFF TO HOLD FAST", handoff)
         }
 
+        val overlayEnabled = getSharedPreferences(HologramOverlayService.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(HologramOverlayService.KEY_ENABLED, false)
+        if (overlayEnabled && android.provider.Settings.canDrawOverlays(this)) {
+            try {
+                startService(Intent(this, HologramOverlayService::class.java)
+                    .setAction(HologramOverlayService.ACTION_SHOW)
+                    .putExtra(HologramOverlayService.EXTRA_MESSAGE, message))
+            } catch (_: Exception) {
+                // Notification remains the reliable fallback if Android blocks overlay startup.
+            }
+        }
+
         getSystemService(NotificationManager::class.java).notify(
             INTERVENTION_NOTIFICATION_ID,
             builder.build()
