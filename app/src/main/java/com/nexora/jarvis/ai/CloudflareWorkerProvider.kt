@@ -11,6 +11,7 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -30,8 +31,12 @@ class CloudflareWorkerProvider(
         .build()
 
     override suspend fun generate(request: AiRequest): AiResponse {
-        val target = endpoint.trimEnd('/') + "/v1/chat"
-        require(target.startsWith("https://", ignoreCase = true)) { "HTTPS is required." }
+        val base = URI(endpoint.trim())
+        require(base.scheme.equals("https", ignoreCase = true) && !base.host.isNullOrBlank() &&
+            base.userInfo == null && base.query == null && base.fragment == null) {
+            "A valid HTTPS backend URL is required."
+        }
+        val target = base.toString().trimEnd('/') + "/v1/chat"
 
         val messages = JSONArray()
         request.messages.forEach { message ->
@@ -71,7 +76,12 @@ class CloudflareWorkerProvider(
                                 }
                                 throw IOException(reason)
                             }
-                            val raw = it.body?.string().orEmpty()
+                            val body = it.body ?: throw IOException("Empty backend response")
+                            if (body.contentLength() > MAX_RESPONSE_BYTES) throw IOException("Backend response exceeded the size limit")
+                            val source = body.source()
+                            source.request(MAX_RESPONSE_BYTES + 1L)
+                            if (source.buffer.size > MAX_RESPONSE_BYTES) throw IOException("Backend response exceeded the size limit")
+                            val raw = source.readUtf8()
                             val result = JSONObject(raw)
                             val text = result.optString("text").trim()
                             if (text.isBlank()) throw IOException("Empty backend response")
@@ -88,5 +98,9 @@ class CloudflareWorkerProvider(
                 }
             })
         }
+    }
+
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 64 * 1024L
     }
 }

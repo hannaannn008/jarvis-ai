@@ -5,9 +5,13 @@ compatibility_date = "2026-12-01"
 [ai]
 binding = "AI"
 
-[[kv_namespaces]]
-binding = "RATE_LIMITS"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+[[durable_objects.bindings]]
+name = "RATE_LIMITER"
+class_name = "RateLimiterDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RateLimiterDO"]
 
 [vars]
-ALLOWED_ORIGIN = "*"
+ALLOWED_ORIGIN = ""
